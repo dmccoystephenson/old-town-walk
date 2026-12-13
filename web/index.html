@@ -112,11 +112,9 @@
   /* The whole map in a corner, clear of the status panel and of everything a thumb needs. The height term keeps it above
      the flying controls on a phone on its side, and a narrow phone has no room beside the panel, so it goes underneath. */
   #note { pointer-events: none; }
-  #map { --map-size: min(180px, 30vw, calc(100vh - 120px)); position: absolute; display: none; width: var(--map-size); height: var(--map-size);
   #map { --map-size: min(180px, 30vw, calc(100dvh - 120px)); position: absolute; display: none; width: var(--map-size); height: var(--map-size);
     right: max(8px, env(safe-area-inset-right)); top: calc(max(8px, env(safe-area-inset-top)) + 56px);
     background: var(--panel); border: 2px solid var(--line); border-radius: 12px; touch-action: none; cursor: pointer; }
-  body.touch #map { --map-size: min(120px, 28vw, calc(100vh - 240px)); }
   body.touch #map { --map-size: min(120px, 28vw, calc(100dvh - 240px)); }
   @media (max-width: 520px) { body.touch #map { top: calc(max(8px, env(safe-area-inset-top)) + 112px); } }
   @media (max-width: 440px) { body:not(.touch) #map { top: calc(max(8px, env(safe-area-inset-top)) + 192px); } }
