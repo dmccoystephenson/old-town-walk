@@ -467,6 +467,7 @@ const SOLID = { east: 493580, north: 4492960 };  // inside a building, from the 
     check(JSON.parse(await page.evaluate(() => localStorage.getItem('old-town-walk-settings'))).details === true, 'the choice is kept');
     await page.keyboard.press('KeyH');
     await page.locator('#detailsValue').click();
+    await page.locator('#settings').evaluate((d) => { d.open = false; });  // later checks open it themselves
     await page.keyboard.press('Escape');
     await page.keyboard.down('Space');
     await page.waitForFunction(() => window.oldTownWalk.status().height > 2, null, { timeout: 30000 });
