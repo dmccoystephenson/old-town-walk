@@ -21,7 +21,7 @@
   const SENSITIVITY = [0.03, 0.6];
   const FOV = [40, 110], FOV_STEP = 5, ZOOMED = 0.3;
   const clamp = (v, [low, high]) => Math.min(high, Math.max(low, v));
-  const DEFAULTS = {fly: 20, walk: 1.4, ride: 12, view: coarse ? 500 : 700, sensitivity: MOUSE_DEG, fov: 70, invert: false, status: true};
+  const DEFAULTS = {fly: 20, walk: 1.4, ride: 12, view: coarse ? 500 : 700, sensitivity: MOUSE_DEG, fov: 70, invert: false, status: true, details: false};
   DEFAULTS.map = !coarse || Math.min(innerWidth, innerHeight) >= 360;  // the smallest phones start with the view to themselves
   const settings = {...DEFAULTS};
   function loadSettings() {
@@ -36,6 +36,7 @@
     settings.fov = clamp(number(saved.fov, DEFAULTS.fov), FOV);
     settings.invert = saved.invert === true;
     settings.status = saved.status !== false;
+    settings.details = saved.details === true;
     settings.map = typeof saved.map === "boolean" ? saved.map : DEFAULTS.map;
   }
   function keepSettings() {
@@ -251,6 +252,8 @@
     $("timeValue").textContent = clockTime();
     $("sensitivityValue").textContent = settings.sensitivity.toFixed(2);
     atEnds("sensitivityDown", "sensitivityUp", settings.sensitivity, SENSITIVITY);
+    $("detailsValue").textContent = settings.details ? "On" : "Off";
+    $("detailsValue").setAttribute("aria-pressed", String(settings.details));
     $("resetBtn").textContent = performance.now() < undoUntil ? "Undo reset" : "Reset to defaults";
   }
 
@@ -382,8 +385,13 @@
     const heading = COMPASS[Math.floor(s.yaw / 45 + 0.5) & 7];
     const lines = [`${riding ? "riding" : flying ? "flying" : s.hurrying ? "running" : "on foot"}  ${formatSpeed(speed)} m/s`, `street  ${s.street || "-"}`];
     if (!touching()) {
-      lines.push(`height  ${Math.round(s.height)} m`, `view    ${settings.view} m`, `facing  ${heading}`, `clock   ${clockTime()}`,
-                 `tiles   ${s.tiles}${s.waiting > 0 ? ` +${s.waiting} loading` : ""}`, `${Math.round(fps)} fps  H help`);
+      lines.push(`facing  ${heading}`);
+      if (settings.details) {
+        lines.push(`height  ${Math.round(s.height)} m`, `view    ${settings.view} m`, `clock   ${clockTime()}`,
+                   `tiles   ${s.tiles}${s.waiting > 0 ? ` +${s.waiting} loading` : ""}`, `${Math.round(fps)} fps  H help`);
+      } else {
+        lines.push(`H help${s.waiting > 0 ? "  loading…" : ""}`);
+      }
     }
     $("status").textContent = lines.join("\n");
   }
@@ -772,6 +780,7 @@
     stepper("view", changeView, 1);
     stepper("time", shiftSun, 0.5);
     stepper("sensitivity", changeSensitivity, 1);
+    $("detailsValue").addEventListener("click", () => { settings.details = !settings.details; keepSettings(); });
     $("resetBtn").addEventListener("click", resetSettings);
     // Opening it near the foot of the panel would otherwise leave it out of sight on a short screen.
     for (const panel of [$("places"), $("settings")]) panel.addEventListener("toggle", () => { if (panel.open) panel.scrollIntoView({block: "nearest"}); });

@@ -455,8 +455,20 @@ const SOLID = { east: 493580, north: 4492960 };  // inside a building, from the 
     await page.keyboard.up('Control');
     check((await status()).flying === 0, 'Ctrl+F is left to the browser');
     check(JSON.parse(await page.evaluate(() => localStorage.getItem('old-town-walk-settings') || '{}')).view > 0, 'settings are kept in the browser');
+    await page.waitForFunction(() => document.getElementById('status').textContent.includes('H help'), null, { timeout: 30000 });
+    const plain = await panel();
+    check(!/fps|tiles|height|view|clock/.test(plain) && plain.includes('street') && plain.includes('facing'), 'the status panel is plain by default');
+    await page.keyboard.press('KeyH');
+    await page.locator('#settings').evaluate((d) => { d.open = true; });
+    await page.locator('#detailsValue').click();
+    await page.keyboard.press('Escape');
     await page.waitForFunction(() => document.getElementById('status').textContent.includes('tiles'), null, { timeout: 30000 });
-    check((await panel()).includes('fps'), 'the status panel shows the frame rate');
+    check((await panel()).includes('fps'), 'Technical details adds the frame rate to the status panel');
+    check(JSON.parse(await page.evaluate(() => localStorage.getItem('old-town-walk-settings'))).details === true, 'the choice is kept');
+    await page.keyboard.press('KeyH');
+    await page.locator('#detailsValue').click();
+    await page.locator('#settings').evaluate((d) => { d.open = false; });  // later checks open it themselves
+    await page.keyboard.press('Escape');
     await page.keyboard.down('Space');
     await page.waitForFunction(() => window.oldTownWalk.status().height > 2, null, { timeout: 30000 });
     await page.keyboard.up('Space');
