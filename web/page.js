@@ -8,7 +8,7 @@
   const MORE = {href: "https://danielstephenson.dev/play", text: "More games"};
   const PLACE = {lat: 40.5877, lon: -105.0761};  // Old Town, for where the sun stands
   const MIDSUMMER_AFTERNOON = Date.UTC(2026, 6, 15, 21, 0) / 1000;
-  const MOUSE_DEG = 0.15, TOUCH_DEG = 0.3, KEY_DEG = 90, MAX_MOUSE_STEP = 300, CONCURRENT = 3, RETRIES = 3, RETRY_MS = 5000, RETRY_MAX_MS = 60000;
+  const MOUSE_DEG = 0.15, TOUCH_DEG = 0.3, KEY_DEG = 90, MAX_MOUSE_STEP = 300, CONCURRENT = 3, RETRIES = 3, RETRY_MS = 5000, RETRY_MAX_MS = 60000, STARTUP_ROUNDS = 2, STARTUP_RETRY_MS = 3000;
   const search = new URLSearchParams(location.search);
   const coarse = matchMedia("(pointer: coarse)").matches || search.get("touch") === "1";
   const stored = StrataKit.store;
@@ -94,13 +94,57 @@
     setTimeout(() => { queue.push([ix, iy]); pump(); }, Math.min(RETRY_MS * 2 ** tries, RETRY_MAX_MS));
   }
 
+  // Before the first frame a slow or dropped connection should not end the visit at once: ask again a couple of
+  // times, say so on the loading screen, and only then show the "Try again" fallback.
+  function startupMiss(ix, iy) {
+    const key = `${ix}_${iy}`, tries = missing.get(key) || 0;
+    missing.set(key, tries + 1);
+    if (tries >= STARTUP_ROUNDS) {
+      if (!failed) { failed = true; StrataLoader.fallback("network", "The map did not download."); }
+      return;
+    }
+    StrataLoader.progress(0.5, "Slow connection. Still trying");
+    setTimeout(() => { queue.push([ix, iy]); pump(); }, STARTUP_RETRY_MS);
+  }
+
+  // What the loading screen shows when it gives up: a next step, and a button that starts over.
+  const HINTS = {
+    "no-webgl2": "Try a newer browser, or turn on hardware acceleration in its settings.",
+    "network": "Check your connection, then try again.",
+    "engine": "Try again. If it keeps failing, try another browser.",
+    "context-lost": "Try again. Closing other tabs can help.",
+    "old-browser": "Update your browser or iOS (16.4 or newer), or open this on another device.",
+    "slow": "Try again, or use a faster device.",
+  };
+  function offerRetry(code) {
+    const box = document.querySelector(".sk-loader .sk-box");
+    if (code === "old-browser" && box) {
+      const hint = document.createElement("p");
+      hint.textContent = HINTS[code];
+      hint.style.margin = "6px 0 10px";
+      box.insertBefore(hint, (box.querySelector(".sk-msg") || {}).nextSibling || null);
+      return;
+    }
+    if (!box || box.querySelector(".otw-retry")) return;
+    const hint = document.createElement("p");
+    hint.textContent = HINTS[code] || HINTS.engine;
+    hint.style.margin = "6px 0 10px";
+    const again = document.createElement("button");
+    again.type = "button"; again.className = "otw-retry"; again.textContent = "Try again";
+    again.style.minHeight = "44px"; again.style.padding = "0 22px"; again.style.marginBottom = "8px";
+    again.addEventListener("click", () => location.reload());
+    const after = (box.querySelector(".sk-msg") || box.firstChild || {}).nextSibling || null;  // under the reason, above the link
+    box.insertBefore(hint, after);
+    box.insertBefore(again, after);
+  }
+
   function pump() {
     while (downloading < CONCURRENT && queue.length) {
       const [ix, iy] = queue.shift();
       downloading++;
       download(ix, iy).then((ok) => {
         downloading--;
-        if (!ok && !shown && !failed) { failed = true; StrataLoader.fallback("network", "The map did not download."); }
+        if (!ok && !shown) startupMiss(ix, iy);
         if (!ok && shown) tryAgainLater(ix, iy);
         if (ok && missing.delete(`${ix}_${iy}`) && missing.size === 0) note("The missing part of the map has arrived");
         pump();
@@ -816,7 +860,7 @@
     if (shown) showStatus(dt);
     if (shown) showMap(dt);
     if (!shown) {
-      StrataLoader.progress(0.5 + 0.5 * Math.min(tilesIn / 4, 1), `${tilesIn} map tiles`);
+      StrataLoader.progress(0.5 + 0.5 * Math.min(tilesIn / 4, 1), missing.size ? "Slow connection. Still trying" : `${tilesIn} map tiles`);
       if (status().ready) {
         shown = true;
         StrataLoader.done();
@@ -836,10 +880,14 @@
     wireMap();
     mod = await StrataLoader.load({
       script: "walk.js", factory: "createWalk", wasm: "walk.wasm", bytes: __WASM_BYTES__,
-      title: "Old Town Walk", poster: "poster.png", fallback: MORE,
+      title: "Old Town Walk", poster: "poster.png", fallback: MORE, onFallback: offerRetry,
     });
+    // Tiles are gzip. Safari before 16.4 (iOS 15, 16.0-16.3) has no DecompressionStream, so every tile would fail.
+    if (typeof DecompressionStream === "undefined") {
+      throw Object.assign(new Error("This browser is too old to open the map."), {code: "old-browser"});
+    }
     mod.onTileWanted = (ix, iy) => { queue.push([ix, iy]); };
-    const answer = await fetch("tiles/manifest.txt");
+    const answer = await fetch("tiles/manifest.txt").catch(() => ({ok: false}));
     if (!answer.ok) throw Object.assign(new Error("The map did not download."), {code: "network"});
     const manifest = await answer.text();
     land = readLand(manifest);

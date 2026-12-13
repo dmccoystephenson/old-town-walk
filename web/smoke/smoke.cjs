@@ -792,5 +792,22 @@ const SOLID = { east: 493580, north: 4492960 };  // inside a building, from the 
   check(welcomed.welcome && !welcomed.share, 'and a new visitor still gets the welcome');
   const offMap = await follow('e=300000&n=4492700&m=2&t=60', true);
   check(atStart(offMap) && offMap.said.includes('off the map'), 'a spot off the map is ignored, and the player is told, above the welcome');
+  // First-load failures: each ends on a message with a next step and a "Try again" button, never a blank page.
+  const fails = async (label, setup, wanted) => {
+    const ctx = await browser.newContext({ viewport: { width: 390, height: 700 } });
+    await setup(ctx);
+    const tab = await ctx.newPage();
+    await tab.goto(url);
+    const shown = await tab.waitForFunction(() => document.querySelector('.sk-loader.sk-fallback .otw-retry') && document.querySelector('.sk-loader').innerText, null, { timeout: 60000 }).then((h) => h.jsonValue(), () => '');
+    const retry = await tab.locator('.otw-retry').boundingBox().catch(() => null);
+    check(shown.includes(wanted) && retry && retry.height >= 44, `${label}: says what went wrong and offers "Try again"`);
+    await ctx.close();
+  };
+  await fails('no WebGL 2', (c) => c.addInitScript(() => {
+    const get = HTMLCanvasElement.prototype.getContext;
+    HTMLCanvasElement.prototype.getContext = function (t, ...a) { return t === 'webgl2' ? null : get.call(this, t, ...a); };
+  }), 'hardware acceleration');
+  await fails('the wasm is blocked', (c) => c.route('**/walk.wasm', (r) => r.abort()), 'Check your connection');
+  await fails('walk.js is missing', (c) => c.route('**/walk.js', (r) => r.fulfill({ status: 404, body: '' })), 'Check your connection');
   await browser.close();
 })().catch((e) => { console.error(e); process.exit(1); });
