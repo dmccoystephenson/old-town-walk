@@ -162,7 +162,8 @@
     if (on) {
       showSettings();
       if (locked()) document.exitPointerLock();  // the panel's buttons need a cursor
-      $("start").focus();
+      $("help").scrollTop = 0;  // open at the top, where it says what this is
+      $("start").focus({preventScroll: true});
     } else {
       stored.set("old-town-walk-seen", "1");
       clearShared();
@@ -834,6 +835,7 @@
     const manifest = await answer.text();
     land = readLand(manifest);
     listPlaces(manifest);
+    $("places").hidden = $("placeList").childElementCount === 0;  // on the welcome too: a landmark is a good first stop
     kit = StrataKit.create({
       module: mod, canvas, idleOrbit: false, dprCap: coarse ? 1.5 : 2,
       limits: {minPitch: -2, maxPitch: 2, minDist: 0.1, maxDist: 2},
