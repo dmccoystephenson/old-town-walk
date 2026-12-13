@@ -69,7 +69,7 @@
     right: max(18px, env(safe-area-inset-right)); bottom: max(32px, env(safe-area-inset-bottom)); }
   body.touch:not(.flying):not(.riding) #jumpBtn { display: block; }
   #help { position: fixed; left: 50%; top: 50%; transform: translate(-50%, -50%); width: min(92vw, 420px);
-    max-height: 90dvh; overflow-y: auto; background: rgba(16, 24, 32, 0.97); border: 2px solid var(--line); border-radius: 18px;
+    max-height: 90vh; max-height: 90dvh; overflow-y: auto; background: rgba(16, 24, 32, 0.97); border: 2px solid var(--line); border-radius: 18px;
     padding: 16px 18px; display: none; z-index: 4; }
   #help.on { display: block; }
   #help h1 { font-size: 20px; margin: 0 0 6px; }
@@ -112,9 +112,11 @@
   /* The whole map in a corner, clear of the status panel and of everything a thumb needs. The height term keeps it above
      the flying controls on a phone on its side, and a narrow phone has no room beside the panel, so it goes underneath. */
   #note { pointer-events: none; }
+  #map { --map-size: min(180px, 30vw, calc(100vh - 120px)); position: absolute; display: none; width: var(--map-size); height: var(--map-size);
   #map { --map-size: min(180px, 30vw, calc(100dvh - 120px)); position: absolute; display: none; width: var(--map-size); height: var(--map-size);
     right: max(8px, env(safe-area-inset-right)); top: calc(max(8px, env(safe-area-inset-top)) + 56px);
     background: var(--panel); border: 2px solid var(--line); border-radius: 12px; touch-action: none; cursor: pointer; }
+  body.touch #map { --map-size: min(120px, 28vw, calc(100vh - 240px)); }
   body.touch #map { --map-size: min(120px, 28vw, calc(100dvh - 240px)); }
   @media (max-width: 520px) { body.touch #map { top: calc(max(8px, env(safe-area-inset-top)) + 112px); } }
   @media (max-width: 440px) { body:not(.touch) #map { top: calc(max(8px, env(safe-area-inset-top)) + 192px); } }
@@ -239,6 +241,7 @@
   <p id="shareSaid" role="status"></p>
   <input id="shareLink" type="text" readonly hidden aria-label="Link to this spot">
 </div>
+<noscript><p style="position:fixed;inset:auto 16px 16px;margin:0;padding:14px;background:#111;color:#fff;border-radius:12px;font:16px system-ui,sans-serif">Old Town Walk needs JavaScript. Turn it on for this site, then reload.</p></noscript>
 <script src="strata-loader.js"></script>
 <script src="strata-kit.js"></script>
 <script src="page.js"></script>
