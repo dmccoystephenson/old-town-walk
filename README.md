@@ -1,8 +1,12 @@
 # Old Town Walk
 
-Walk or fly through 2 km by 2 km of Old Town Fort Collins, Colorado, in 3D. It is built only from open data (the
-map, elevation, airborne lidar and roof colours sampled from aerial photographs) and rendered with
-[Strata](https://github.com/Preponderous-Software/strata).
+Walk, bike or fly through 2 km by 2 km of Old Town Fort Collins, Colorado, in 3D. Every building's height and roof
+is measured from the USGS's airborne lidar survey, and it is built only from open data: the map, elevation, lidar and
+roof colours sampled from aerial photographs. Rendered with [Strata](https://github.com/Preponderous-Software/strata).
+
+**[Play it in your browser](https://old-town-walk.play.danielstephenson.dev)**: nothing to install, with touch controls
+for phones and tablets. Or **[download it for Windows](https://github.com/dmccoystephenson/old-town-walk/releases/latest/download/old-town-walk-windows.zip)**
+(15 MB). For the whole city, see [Ponderosa](https://github.com/Preponderous-Software/ponderosa).
 
 ![Old Town Fort Collins from 95 m: downtown at its measured heights, with light roofs, windows and street trees](docs/images/old-town.png)
 
@@ -10,6 +14,26 @@ map, elevation, airborne lidar and roof colours sampled from aerial photographs)
 
 *Rendered by the real viewer. Map data © OpenStreetMap contributors (ODbL); elevation and lidar courtesy of the USGS;
 roof colours sampled from USDA NAIP imagery.*
+
+## Playing it
+
+**In a browser**, at [old-town-walk.play.danielstephenson.dev](https://old-town-walk.play.danielstephenson.dev). It
+needs WebGL 2 and works with a keyboard and mouse or a touch screen: a stick to walk, drag to look, and buttons to
+fly, climb and descend. Tiles are downloaded as they are needed, so the map costs about 4 MB to start and 13 MB if you
+walk all of it. Your settings, and a note that you have seen the controls, are kept in that browser only, and nothing
+is reported. A link to a spot is made only when you ask for one, and nothing about it is stored or reported.
+
+**On Windows**, download `old-town-walk-windows.zip` from the
+[latest release](https://github.com/dmccoystephenson/old-town-walk/releases/latest), unzip it, and double-click
+`old-town-walk.exe`. There is nothing to install. It needs OpenGL 4.5, which most PCs from the last decade have. The
+program is not code-signed, so Windows SmartScreen may warn about an unknown publisher. Choose **More info**, then
+**Run anyway**.
+
+Street signs stand at the crossings, and the status panel names the street you are on. A handful of public historic
+places, listed with their sources in `data/landmarks.csv`, show their name as you come near and a sentence of history
+when you reach them; in the browser, the Places list in the help panel takes you straight to one.
+
+The bike rides like one: it builds up speed, coasts, turns in arcs, and cannot move sideways.
 
 ## Measured buildings
 
@@ -65,41 +89,6 @@ are missing because the map stops 2 km out.
 
 *The 1929 photographs are from the Colorado State University archives and the postcard is from the Curt Teich collection at
 the Newberry Library. All three are in the public domain in the United States; `NOTICE.md` has sources.*
-
-## Download and run
-
-On Windows, download `old-town-walk-windows.zip` from the releases page, unzip it, and double-click `old-town-walk.exe`.
-There is nothing to install. It needs OpenGL 4.5, which most PCs from the last decade have.
-
-The program is not code-signed, so Windows SmartScreen may warn about an unknown publisher. Choose **More info**, then
-**Run anyway**.
-
-Street signs stand at the crossings, and the status panel names the street you are on. A handful of public historic
-places, listed with their sources in `data/landmarks.csv`, show their name as you come near and a sentence of history
-when you reach them; in the browser, the Places list in the help panel takes you straight to one.
-
-The bike rides like one: it builds up speed, coasts, turns in arcs, and cannot move sideways.
-
-## Play in a browser
-
-Play it now at **[old-town-walk.play.danielstephenson.dev](https://old-town-walk.play.danielstephenson.dev)**.
-
-The page in `web/` runs the same tiles and walker on Strata's WebGL 2 backend and web kit. It needs WebGL 2 and works
-with a keyboard and mouse or a touch screen: a stick to walk, drag to look, and buttons to fly, climb and descend.
-
-```sh
-source /path/to/emsdk/emsdk_env.sh     # emsdk 6.0.11, Strata's pin
-uv run old-town-walk build
-emcmake cmake -S . -B build-web -DCMAKE_BUILD_TYPE=Release
-cmake --build build-web -j8
-uv run python tools/build_site.py build-web build/tiles web-site
-python3 -m http.server 8000 --directory web-site
-```
-
-Tiles are downloaded as they are needed, gzipped, and the page unpacks them, so the map costs about 4 MB to start and
-13 MB if you walk all of it. Your settings, and a note that you have seen the controls, are kept in that browser only,
-and nothing is reported. A link to a spot is made only when you ask for one, and nothing about it is stored or reported.
-`web/smoke/smoke.cjs` plays it in headless Chromium, on a desktop and a phone profile, with real input.
 
 ## Controls
 
@@ -166,6 +155,21 @@ Headless, with `LIBGL_ALWAYS_SOFTWARE=1 GALLIUM_DRIVER=llvmpipe` where there is 
 ./build/app/old-town-walk --headless --yaw 90 --walk-ahead 30 --screenshot out.png
 ./build/app/old-town-walk --headless --radius 300 --pass-east -900 --bench 20
 ```
+
+### The browser build
+
+The page in `web/` runs the same tiles and walker on Strata's WebGL 2 backend and web kit.
+
+```sh
+source /path/to/emsdk/emsdk_env.sh     # emsdk 6.0.11, Strata's pin
+uv run old-town-walk build
+emcmake cmake -S . -B build-web -DCMAKE_BUILD_TYPE=Release
+cmake --build build-web -j8
+uv run python tools/build_site.py build-web build/tiles web-site
+python3 -m http.server 8000 --directory web-site
+```
+
+`web/smoke/smoke.cjs` plays it in headless Chromium, on a desktop and a phone profile, with real input.
 
 ## How the tiles work
 
