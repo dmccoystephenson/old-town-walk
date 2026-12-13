@@ -40,6 +40,8 @@ def main(argv: list[str]) -> int:
     for name in ("strata-kit.js", "strata-loader.js"):
         shutil.copy(kit / name, out / name)
     shutil.copy(ROOT / "docs" / "images" / "street.png", out / "poster.png")
+    for name in ("preview.png", "apple-touch-icon.png", "favicon.svg"):
+        shutil.copy(ROOT / "docs" / "images" / name, out / name)
     shutil.copy(tiles / "manifest.txt", out / "tiles" / "manifest.txt")
     raw = packed = 0
     for tile in sorted(tiles.glob("*.tile")):

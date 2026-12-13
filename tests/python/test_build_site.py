@@ -34,6 +34,7 @@ def test_a_clean_build_gets_gzipped_tiles_and_the_real_wasm_size(tmp_path):
     assert run(build, tiles, out) == 0
     assert (out / "tiles" / "1_2.tile.gz").read_bytes()[:2] == b"\x1f\x8b"
     assert not (out / "tiles" / "1_2.tile").exists()
+    assert all((out / n).is_file() for n in ("preview.png", "apple-touch-icon.png", "favicon.svg"))
     page = (out / "page.js").read_text()
     assert "__WASM_BYTES__" not in page and "bytes: 4," in page
 
