@@ -1,0 +1,6 @@
+spot_saved 1
+spot_east -150
+spot_north 120
+spot_yaw 90
+spot_flying 1
+spot_height 90

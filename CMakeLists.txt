@@ -97,4 +97,8 @@ add_test(NAME render_fly
 add_test(NAME render_walk
   COMMAND $<TARGET_FILE:old-town-walk> --headless --width 640 --height 360 --yaw 90 --radius 300 --pass-east -900
           --tiles ${CMAKE_CURRENT_SOURCE_DIR}/build/tiles --screenshot ${CMAKE_CURRENT_BINARY_DIR}/walk.png)
-set_tests_properties(render_walk render_fly PROPERTIES ENVIRONMENT "LIBGL_ALWAYS_SOFTWARE=1;GALLIUM_DRIVER=llvmpipe")
+# Where the last walk ended (tests/cpp/left-off.txt) is where this one begins.
+add_test(NAME render_continue
+  COMMAND $<TARGET_FILE:old-town-walk> --headless --width 640 --height 360 --settings ${CMAKE_CURRENT_SOURCE_DIR}/tests/cpp/left-off.txt
+          --tiles ${CMAKE_CURRENT_SOURCE_DIR}/build/tiles --screenshot ${CMAKE_CURRENT_BINARY_DIR}/continue.png)
+set_tests_properties(render_walk render_fly render_continue PROPERTIES ENVIRONMENT "LIBGL_ALWAYS_SOFTWARE=1;GALLIUM_DRIVER=llvmpipe")

@@ -200,6 +200,16 @@ static void testWalking() {
             longest.reduceMotion = true;
             const otw::Settings kept = otw::parseSettings(otw::formatSettings(longest));
             CHECK(kept.reduceMotion && kept.bikeSpeed == otw::kMaxBikeSpeed);
+            // The spot where the player left off comes back, and a file from before it has none.
+            CHECK(!otw::Settings{}.spot.saved && !otw::parseSettings("fly_speed 30\nfov 80\n").spot.saved);
+            otw::Settings left = longest;
+            left.spot = {true, -1234.56f, 987.65f, 359.9f, -85, 2000, true, true};
+            const otw::Spot placed = otw::parseSettings(otw::formatSettings(left)).spot;
+            CHECK(placed.saved && std::fabs(placed.east + 1234.56f) < 0.01f && std::fabs(placed.north - 987.65f) < 0.01f);
+            CHECK(std::fabs(placed.yaw - 359.9f) < 0.1f && placed.pitch == -85 && placed.height == 2000 && placed.flying && placed.riding);
+            CHECK(otw::parseSettings(otw::formatSettings(left)).bikeSpeed == otw::kMaxBikeSpeed);  // the longer file is not cut off
+            const otw::Spot wild = otw::parseSettings("spot_saved 1\nspot_east 1e9\nspot_north banana\nspot_pitch 400\n").spot;
+            CHECK(wild.saved && wild.east == otw::kSpotLimit && wild.north == 0 && wild.pitch == 85);
         }
         CHECK(otw::frameStep(0.016f) == 0.016f && otw::frameStep(0.2f) == 0.2f && otw::frameStep(3.0f) == 0.25f);
         CHECK(std::string(otw::compass(0)) == "N" && std::string(otw::compass(359)) == "N");
