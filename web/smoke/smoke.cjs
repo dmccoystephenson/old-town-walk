@@ -178,7 +178,7 @@ const SOLID = { east: 493580, north: 4492960 };  // inside a building, from the 
   check(true, 'the map is drawn with its arrow');
   // Every box that matters, on foot and in the air, pairwise: the map against all of them and the controls against each other.
   const overlaps = () => page.evaluate(() => {
-    const find = () => ['#brand', '#bikeBtn', '#flyBtn', '#mapBtn', '#helpBtn', '#status', '#stick', '#height', '#speed', '#jumpBtn', '#map']
+    const find = () => ['#brand', '#bikeBtn', '#flyBtn', '#mapBtn', '#helpBtn', '#status', '#stick', '#height', '#speed', '#jumpBtn', '#guide', '#map']
       .map((sel) => [sel, document.querySelector(sel).getBoundingClientRect()]).filter(([, b]) => b.width > 0);
     const clashes = (boxes) => boxes.flatMap(([a, p], i) => boxes.slice(i + 1).filter(([, q]) =>
       p.left < q.right && q.left < p.right && p.top < q.bottom && q.top < p.bottom).map(([b]) => `${a} on ${b}`));
@@ -220,6 +220,15 @@ const SOLID = { east: 493580, north: 4492960 };  // inside a building, from the 
       const clash = await overlaps();
       check(clash.length === 0 && await mapShown(), `at ${width}x${height} nothing overlaps${clash.length ? ': ' + clash.join(', ') : ''}`);
     }
+    // The guided walk's bar stays clear of the controls too.
+    await page.evaluate(() => window.oldTownWalk.guide.start());
+    for (const [width, height] of [[390, 844], [320, 568], [844, 390], [568, 320], [profile.width, profile.height]]) {
+      await page.setViewportSize({ width, height });
+      const clash = await overlaps();
+      const bar = await page.locator('#guide').boundingBox();
+      check(clash.length === 0 && bar && bar.width > 150, `at ${width}x${height} the guided walk's bar overlaps nothing${clash.length ? ': ' + clash.join(', ') : ''}`);
+    }
+    await page.evaluate(() => window.oldTownWalk.guide.stop());
     await tapAt(...Object.values(await middle('#mapBtn')));
     check(!(await mapShown()) && await savedMap() === false, 'the Map button hides the map, and that is kept');
     await tapAt(...Object.values(await middle('#mapBtn')));
@@ -839,6 +848,41 @@ const SOLID = { east: 493580, north: 4492960 };  // inside a building, from the 
     check(!(await ignored.locator('#continueBtn').isVisible()) && !(await ignored.locator('#help').isVisible()), `a saved spot that cannot be believed is ignored (${JSON.stringify(junk)})`);
     await ignored.close();
   }
+  // The guided walk, by keyboard and in the panel: leads to each landmark in turn, tells its sentence on arrival, skips and stops.
+  const manifest = await (await fetch(new URL('tiles/manifest.txt', url).href)).text();
+  const landmarks = [...manifest.matchAll(/^place (\S+) (\S+) ([^|]+)\|(.*)$/gm)].map((m) => ({ east: +m[1], north: +m[2], name: m[3], sentence: m[4] }));
+  check(landmarks.length >= 8, `the manifest names ${landmarks.length} landmarks`);
+  const walker = await returning(null);
+  const hud = (sel) => walker.locator(sel).textContent();
+  await walker.keyboard.press('KeyH');
+  await walker.locator('#places summary').click();
+  const guideBtn = walker.locator('#guideBtn');
+  check((await guideBtn.boundingBox()).height >= 44 && (await guideBtn.textContent()) === 'Walk the landmarks', 'Places offers "Walk the landmarks" in a big button');
+  await guideBtn.click();
+  check(!(await walker.locator('#help').isVisible()) && await walker.locator('#guide').isVisible(), 'it closes the panel and shows the guide');
+  check((await hud('#guideNext')).startsWith(`Next: ${landmarks[0].name}, `) && /m$/.test(await hud('#guideNext')), `the guide names the first landmark and its distance (${await hud('#guideNext')})`);
+  check(/straight ahead|behind you|to your (left|right)/.test(await hud('#guideWhere')), `and says which way (${await hud('#guideWhere')})`);
+  await walker.keyboard.press('KeyN');
+  check((await hud('#guideNext')).startsWith(`Next: ${landmarks[1].name}, `), 'N skips to the next landmark');
+  await walker.evaluate(() => document.exitPointerLock());  // a locked mouse has no cursor to click with; a real Esc frees it, as the help says
+  await walker.locator('#guideSkip').click();
+  check((await hud('#guideNext')).startsWith(`Next: ${landmarks[2].name}, `), 'the Skip button does the same');
+  await walker.evaluate((p) => window.oldTownWalk.travel({ east: p.east, north: p.north }), landmarks[2]);
+  await walker.waitForFunction((name) => window.oldTownWalk.status().arriving === 0 && document.getElementById('guideNext').textContent.startsWith('Next: ' + name), landmarks[3].name, { timeout: 120000 });
+  check((await hud('#note')).includes(landmarks[2].sentence.slice(0, 30)), 'arriving tells the landmark\'s sentence and moves on to the next');
+  await walker.keyboard.press('KeyH');
+  const before = (await hud('#guideNext'));
+  await walker.keyboard.press('KeyN');
+  check(await hud('#guideNext') === before, 'with the panel open, the guide waits');
+  await walker.keyboard.press('KeyH');
+  await walker.keyboard.press('KeyG');
+  check(!(await walker.locator('#guide').isVisible()) && (await hud('#note')).includes('stopped'), 'G stops the guided walk');
+  await walker.keyboard.press('KeyG');
+  check(await walker.locator('#guide').isVisible(), 'and starts it again');
+  await walker.evaluate(() => document.exitPointerLock());
+  await walker.locator('#guideStop').click();
+  check(!(await walker.locator('#guide').isVisible()), 'the Stop button ends it');
+  await walker.close();
   const atTheStart = await returning({ e: Math.floor(first.east), n: Math.floor(first.north), y: 225, p: 0, h: 2, m: 0 });
   check(!(await atTheStart.locator('#continueBtn').isVisible()) && !(await atTheStart.locator('#help').isVisible()), 'a last spot at the usual start offers nothing');
   await atTheStart.close();
