@@ -1,0 +1,18 @@
+# B gets on the bike, W pedals, S brakes, B gets off.
+0 key esc
+0 key b
+10 expect mode bike
+10 expect status ~ On the bike
+20 down w
+80 up w
+80 expect from_start_m > 2
+# Braking: S slows it, it does not go backwards past where it stopped.
+90 key b
+100 expect mode walk
+100 expect status ~ Off the bike
+# F from the bike takes off (the bike is left).
+110 key b
+120 key f
+130 expect mode fly
+140 key b
+150 expect mode bike

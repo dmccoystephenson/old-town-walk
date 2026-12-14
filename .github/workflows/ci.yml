@@ -28,10 +28,19 @@ jobs:
       - name: Build the tiles and the viewer
         run: |
           uv run --python 3.12 old-town-walk build
-          cmake -S . -B build/app
+          # The golden screenshot tests compare with Pillow, which the uv environment (dev group) has.
+          cmake -S . -B build/app -DOTW_GOLDEN_PYTHON="$PWD/.venv/bin/python"
           cmake --build build/app -j4
-      - name: Test (units and headless renders)
+      - name: Test (units, headless renders, scripted input, golden screenshots)
         run: ctest --test-dir build/app --output-on-failure
+      - name: Golden screenshot failures (actual, golden and diff)
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: golden-failures
+          path: build/app/golden-failures
+          if-no-files-found: ignore
+          retention-days: 14
       - name: Check the rendered frames
         run: |
           uv run --python 3.12 python tests/check_render.py build/app/walk.png
@@ -56,6 +65,8 @@ jobs:
           cmake --build build/app --config Release --parallel
       - name: Unit tests
         run: build\app\Release\test_app.exe build\tiles
+      - name: Scripted input tests (keys and clicks into the real event loop, against the tiles built above)
+        run: ctest --test-dir build/app -C Release -R "^script_" --output-on-failure
       - name: The program needs no runtime and names no debug path
         run: uv run --python 3.12 --with pefile python tools/check_exe.py build\app\Release\old-town-walk.exe
       - name: Assemble the download

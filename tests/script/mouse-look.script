@@ -1,0 +1,23 @@
+# The mouse looks around while it is held; Esc lets it go, and a click takes it again.
+0 key esc
+0 expect panel none
+0 expect mouse_held true
+0 expect yaw 225
+0 move 100 100
+10 move 100 100
+10 move 200 100
+10 expect yaw != 225
+10 expect pitch 0
+# Up on the screen looks up.
+20 move 200 60
+20 expect pitch > 0
+# Esc releases the mouse: moving it no longer turns the view.
+30 key esc
+30 expect mouse_held false
+30 dump
+40 move 300 100
+40 move 100 100
+40 expect pitch > 0
+# A click takes it again (not over the corner map).
+50 click 320 180
+50 expect mouse_held true

@@ -1,0 +1,15 @@
+# F takes off, E and Q climb and descend, F lands again.
+0 expect mode walk
+0 key esc
+0 key f
+10 expect mode fly
+10 expect status ~ Flying
+20 down e
+80 up e
+80 expect height > 5
+90 dump
+100 down q
+200 up q
+200 expect height < 5
+210 key f
+220 expect mode walk
