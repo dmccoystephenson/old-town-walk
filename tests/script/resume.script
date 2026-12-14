@@ -1,0 +1,12 @@
+# Starting from where the last walk ended (resume.settings): the message, the place, and R still goes to the usual start.
+0 expect status ~ Continuing where you left off
+0 expect mode fly
+0 expect east near -150 2
+0 expect north near 120 2
+0 expect yaw near 90 0.5
+20 key r
+20 expect status ~ Back at the start
+20 expect from_start_m < 1
+30 key r
+30 expect status ~ Back where you were
+30 expect east near -150 2

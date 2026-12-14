@@ -115,3 +115,19 @@ add_test(NAME render_guided
   COMMAND $<TARGET_FILE:old-town-walk> --headless --width 640 --height 360 --guided --hud --map --yaw 20
           --tiles ${CMAKE_CURRENT_SOURCE_DIR}/build/tiles --screenshot ${CMAKE_CURRENT_BINARY_DIR}/guided.png)
 set_tests_properties(render_walk render_fly render_continue render_map render_big_map render_places render_guided PROPERTIES ENVIRONMENT "LIBGL_ALWAYS_SOFTWARE=1;GALLIUM_DRIVER=llvmpipe")
+
+# Scripted input (docs/scripted-input.md): each tests/script/NAME.script plays keys and clicks into the real event loop and
+# checks the state. NAME.settings, if there, is the settings file it starts from; otherwise there are none to read.
+file(WRITE ${CMAKE_CURRENT_BINARY_DIR}/no-settings.txt "")
+file(GLOB _scripts CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/tests/script/*.script)
+foreach(_script ${_scripts})
+  get_filename_component(_name ${_script} NAME_WE)
+  set(_settings ${CMAKE_CURRENT_SOURCE_DIR}/tests/script/${_name}.settings)
+  if(NOT EXISTS ${_settings})
+    set(_settings ${CMAKE_CURRENT_BINARY_DIR}/no-settings.txt)
+  endif()
+  add_test(NAME script_${_name}
+    COMMAND $<TARGET_FILE:old-town-walk> --script ${_script} --settings ${_settings} --width 640 --height 360
+            --tiles ${CMAKE_CURRENT_SOURCE_DIR}/build/tiles)
+  set_tests_properties(script_${_name} PROPERTIES ENVIRONMENT "LIBGL_ALWAYS_SOFTWARE=1;GALLIUM_DRIVER=llvmpipe")
+endforeach()

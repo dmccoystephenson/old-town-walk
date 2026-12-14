@@ -4,6 +4,7 @@
 #include <filesystem>
 #include <fstream>
 #include <string>
+#include <vector>
 
 #include "otw.h"
 #include "bike_view.h"
@@ -12,6 +13,7 @@
 #include "map_view.h"
 #include "places.h"
 #include "places_panel.h"
+#include "script.h"
 #include "night.h"
 #include "settings.h"
 #include "streaming.h"
@@ -747,6 +749,31 @@ static void testPlacesPanel() {
     CHECK(otw::placeRow(0, "Old Town Square") == "1  Old Town Square" && otw::placeRow(9, "X") == "10 X");
 }
 
+static void testScript() {
+    std::vector<otw::ScriptStep> steps;
+    std::string err;
+    CHECK(otw::parseScript("# a comment\n0 key m\n  key shift+m  # same frame\n+30 expect panel bigmap\n2000ms click place 3\n"
+                           "130 click map 0.5 0.25\n130 click 10 20 1\ndump\n", steps, &err));
+    CHECK(steps.size() == 7);
+    CHECK(steps[0].frame == 0 && steps[1].frame == 0 && steps[1].verb == "key" && steps[1].args[0] == "shift+m");
+    CHECK(steps[2].frame == 30 && steps[2].line == 4);
+    CHECK(steps[3].frame == 120);  // 2000 ms at 60 a second
+    CHECK(steps[6].verb == "dump" && steps[6].frame == 130);
+    for (const char* bad : {"key nonsense", "0 key", "10 key a\n5 key b", "frobnicate", "10", "click 1", "expect panel", "key a+zz"}) {
+        std::vector<otw::ScriptStep> none;
+        CHECK(!otw::parseScript(bad, none, &err));
+        CHECK(err.rfind("line ", 0) == 0);
+    }
+    CHECK(otw::scancodeForName("a") == 4 && otw::scancodeForName("Z") == 29 && otw::scancodeForName("1") == 30 && otw::scancodeForName("0") == 39);
+    CHECK(otw::scancodeForName("shift") == 225 && otw::scancodeForName("backspace") == 42 && otw::scancodeForName("nope") == -1);
+    CHECK(otw::expectHolds("12.0", {"12"}) && !otw::expectHolds("12.5", {"12"}));
+    CHECK(otw::expectHolds("Back at the start: R", {"Back", "at", "the", "start:", "R"}));
+    CHECK(otw::expectHolds("Back at the start", {"~", "at", "the"}) && !otw::expectHolds("Back", {"~", "at"}));
+    CHECK(otw::expectHolds("3", {"!=", "4"}) && !otw::expectHolds("4", {"!=", "4"}));
+    CHECK(otw::expectHolds("5", {">", "4"}) && otw::expectHolds("5", {"<", "6"}) && !otw::expectHolds("x", {"<", "6"}));
+    CHECK(otw::expectHolds("100.4", {"near", "100", "0.5"}) && !otw::expectHolds("101", {"near", "100", "0.5"}));
+}
+
 int main(int argc, char** argv) {
     if (argc > 1) tilesDir = argv[1];
     testFindTiles();
@@ -765,6 +792,7 @@ int main(int argc, char** argv) {
     testGuidedWalk();
     testTimePresets();
     testPlacesPanel();
+    testScript();
     if (failures) std::fprintf(stderr, "%d failure(s)\n", failures);
     else std::puts("test_app: all checks passed");
     return failures ? 1 : 0;

@@ -1,0 +1,37 @@
+# The corner map (M), the large map (Shift+M) and clicking on it.
+0 expect map_corner true
+0 expect panel help
+10 key m
+10 expect map_corner false
+10 expect status ~ Map hidden
+20 key m
+20 expect map_corner true
+20 expect status ~ Map on
+# Shift+M opens the large map and closes the help behind it; Esc closes it.
+30 key shift+m
+30 expect panel bigmap
+40 key esc
+40 expect panel none
+# Click the landmark 3 on the large map: go there and close the map.
+50 key shift+m
+50 expect panel bigmap
+60 click place 3
+60 expect panel none
+60 expect nearest_place 3
+60 expect nearest_place_m < 5
+# A click on an empty spot goes there too. The mouse needs to be free first: Esc lets go, then a click on the corner map opens the large one.
+70 key esc
+70 expect mouse_held false
+80 click 560 80
+80 expect panel bigmap
+90 click map 0.5 0.5
+90 expect panel none
+90 expect status != That is off the map
+90 expect from_start_m > 20
+# Clicking off the map keeps it open and says so.
+100 key shift+m
+110 click 2 2
+110 expect panel bigmap
+110 expect status ~ off the map
+120 key m
+120 expect panel none

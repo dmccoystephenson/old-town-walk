@@ -1,0 +1,40 @@
+# The Places panel (G): a number key, the arrow keys and Enter, and Esc.
+0 expect panel help
+10 key g
+10 expect panel places
+10 expect place_sel 0
+20 key down
+20 key down
+20 expect place_sel 2
+30 key up
+30 expect place_sel 1
+# Enter goes to the highlighted one.
+40 key enter
+40 expect panel none
+40 expect nearest_place 2
+40 expect nearest_place_m < 5
+40 expect status ~ Mountain and College
+# A number key goes straight to that landmark; 0 is the tenth.
+50 key g
+60 key 1
+60 expect panel none
+60 expect nearest_place 1
+60 expect status ~ Old Town Square
+70 key g
+80 key 0
+80 expect nearest_place 10
+80 expect status ~ Fort Collins Post Office
+# G and Esc close it without going anywhere.
+90 key g
+100 key g
+100 expect panel none
+110 key g
+120 key esc
+120 expect panel none
+120 expect nearest_place 10
+# Nothing moves under the panel.
+130 key g
+130 down w
+190 expect nearest_place_m < 5
+190 up w
+200 key esc

@@ -25,6 +25,7 @@
 #include "guided_walk.h"
 #include "place_view.h"
 #include "places_panel.h"
+#include "script.h"
 #include "night_view.h"
 #include "sign_view.h"
 #include "tile_stream.h"
@@ -67,10 +68,14 @@ constexpr const char* kUsage =
     "  --pass-east M --pass-north M  move in a straight line; fails if no tile unloaded\n"
     "  --bench FRAMES     time a full turn\n"
     "\n"
+    "Scripted input, for tests (docs/scripted-input.md):\n"
+    "  --script FILE      play key presses and clicks from FILE into the real event loop with no window,\n"
+    "                     check its expect lines, print the final state as JSON; needs --settings FILE\n"
+    "\n"
     "Press H in the window for the controls.\n";
 
 struct Args {
-    std::string tiles, screenshot, settings;  // tiles: from --tiles, or found beside the program
+    std::string tiles, screenshot, settings, script;  // tiles: from --tiles, or found beside the program
     bool bike = false, fly = false;
     float altitude = 60;  // metres above the ground when --fly starts
     float time = 0.45f, yaw = otw::kStartYaw, pitch = 0, radius = 700, walkAhead = 0, east = 0, north = 0, passEast = 0, passNorth = 0;
@@ -144,10 +149,15 @@ bool parse(int argc, char** argv, Args& a) {
         else if (k == "--guided") a.guided = true;
         else if (k == "--screenshot") a.screenshot = val();
         else if (k == "--settings") a.settings = val();
+        else if (k == "--script") a.script = val();
         else {
             std::fprintf(stderr, "old-town-walk: unknown option %s (--help lists the options)\n", k.c_str());
             return false;
         }
+    }
+    if (!a.script.empty() && (a.settings.empty() || a.headless)) {
+        std::fprintf(stderr, "old-town-walk: --script needs --settings FILE (so your own settings stay as they are) and replaces --headless\n");
+        return false;
     }
     return a.width > 0 && a.height > 0;
 }
@@ -157,6 +167,18 @@ bool parse(int argc, char** argv, Args& a) {
 int main(int argc, char** argv) {
     Args a;
     if (!parse(argc, argv, a)) return 2;
+    const bool scripted = !a.script.empty();  // no window, but the interactive loop, a frame at a time
+    std::vector<otw::ScriptStep> steps;
+    if (scripted) {
+        std::ifstream in(a.script);
+        std::ostringstream text;
+        text << in.rdbuf();
+        std::string why;
+        if (!in || !otw::parseScript(text.str(), steps, &why)) {
+            std::fprintf(stderr, "old-town-walk: %s: %s\n", a.script.c_str(), in ? why.c_str() : "cannot read it");
+            return 2;
+        }
+    }
     otw::Manifest manifest;
     if (a.tiles.empty()) a.tiles = otw::findTiles(argc > 0 ? argv[0] : "");
     if (a.tiles.empty()) {
@@ -175,10 +197,10 @@ int main(int argc, char** argv) {
     StrataEngineDesc desc{};
     desc.struct_size = sizeof desc;
     desc.abi_version = STRATA_ABI_VERSION;
-    desc.surface = a.headless ? STRATA_SURFACE_HEADLESS : STRATA_SURFACE_WINDOW;
+    desc.surface = a.headless || scripted ? STRATA_SURFACE_HEADLESS : STRATA_SURFACE_WINDOW;
     desc.width = a.width;
     desc.height = a.height;
-    desc.flags = a.headless ? 0u : static_cast<uint32_t>(STRATA_FLAG_VSYNC);
+    desc.flags = a.headless || scripted ? 0u : static_cast<uint32_t>(STRATA_FLAG_VSYNC);
     desc.title = "Old Town Walk";
     StrataEngine* engine = nullptr;
     if (!check(strata_create(&desc, &engine), "cannot start the renderer")) return 1;
@@ -484,7 +506,8 @@ int main(int argc, char** argv) {
         }
     };
     auto menuOpen = [&] { return bigMap || placesOpen; };  // a full-screen panel: the labels in the world stay out of it
-    auto draw = [&]() -> bool {
+    // What a frame does besides drawing: the lamps, signs and landmarks near, and the guided walk's arrival.
+    auto updateViews = [&] {
         if (signFrames % otw::kNightLooks == 0) {
             night.setSun(otw::sunElevation(light.time_of_day, light.latitude_degrees));
             night.update(stream, walker, flying, kPointLights);
@@ -503,6 +526,9 @@ int main(int argc, char** argv) {
             noteLeft = otw::kPlaceNoteSeconds;
             placeNote.clear();
         }
+    };
+    auto draw = [&]() -> bool {
+        updateViews();
         float ahead[3];
         walker.forward(ahead);
         const float eye[3] = {walker.x, walker.eyeY + walker.hop, walker.z};
@@ -638,7 +664,8 @@ int main(int argc, char** argv) {
         if (radius == before) say(steps > 0 ? "That is the longest view" : "That is the shortest view");
         else say("View " + std::to_string(static_cast<int>(radius)) + " m");
     };
-    auto holdMouse = [&](bool hold) { mouseHeld = check(strata_set_relative_mouse_mode(engine, hold ? 1 : 0), "mouse look") && hold; };
+    // A scripted run has no window to capture the mouse, so it only keeps the flag the loop reads.
+    auto holdMouse = [&](bool hold) { mouseHeld = (scripted || check(strata_set_relative_mouse_mode(engine, hold ? 1 : 0), "mouse look")) && hold; };
     holdMouse(true);
     // The large map needs the cursor, so it takes the mouse and gives it back, and nothing moves while it is open.
     auto openBigMap = [&] {
@@ -686,9 +713,138 @@ int main(int argc, char** argv) {
     bool held[256] = {};
     int shots = 0;
     auto last = Clock::now();
+    long frame = 0;  // a scripted run counts frames, 60 a second, in place of the clock
+    int failures = 0;
+    size_t nextStep = 0;
+    using Fields = std::vector<std::pair<std::string, std::string>>;
+    // Everything a script can check, and what --script prints. Strings that are numbers or true/false print bare.
+    auto stateFields = [&]() -> Fields {
+        const double east = stream.east(walker.x) - homeEast, north = stream.north(walker.z) - homeNorth;
+        char buf[32];
+        auto f = [&](double v) { std::snprintf(buf, sizeof buf, "%.2f", v); return std::string(buf); };
+        auto yes = [](bool b) { return std::string(b ? "true" : "false"); };
+        int nearest = 0;
+        double nearestM = 0;
+        for (size_t i = 0; i < manifest.places.size(); ++i) {
+            const double d = otw::placeDistance(manifest.places[i], stream.east(walker.x), stream.north(walker.z));
+            if (i == 0 || d < nearestM) nearestM = d, nearest = static_cast<int>(i) + 1;
+        }
+        const char* panel = bigMap ? "bigmap" : placesOpen ? "places" : helpOpen ? "help" : "none";
+        return {{"frame", std::to_string(frame)},
+                {"east", f(east)}, {"north", f(north)}, {"yaw", f(walker.yawDeg)}, {"pitch", f(walker.pitchDeg)},
+                {"height", f(std::max(0.0f, walker.eyeY - stream.groundAt(walker.x, walker.z)))},
+                {"from_start_m", f(std::hypot(stream.east(walker.x) - resetEast, stream.north(walker.z) - resetNorth))},
+                {"mode", flying ? "fly" : bike.riding ? "bike" : "walk"},
+                {"time", f(light.time_of_day)}, {"panel", panel}, {"help_page", std::to_string(helpPage)},
+                {"map_corner", yes(mapOn)}, {"hud", yes(hud)}, {"mouse_held", yes(mouseHeld)},
+                {"walk_active", yes(walk.active())}, {"walk_next", std::to_string(walk.active() ? static_cast<int>(walk.next()) : -1)},
+                {"walk_count", std::to_string(walk.count())}, {"place_sel", std::to_string(placeSel)},
+                {"nearest_place", std::to_string(nearest)}, {"nearest_place_m", f(nearestM)},
+                {"status", note}, {"status_visible", yes(noteLeft > 0)},
+                {"settings_undo", yes(undoLeft > 0)}, {"start_undo", yes(startUndoLeft > 0)},
+                {"walk_speed", f(walkSpeed)}, {"fly_speed", f(flySpeed)}, {"bike_speed", f(bikeSpeed)},
+                {"view_radius", f(stream.viewRadius())}, {"fov", f(fov)}, {"sensitivity", f(sensitivity)},
+                {"invert_look", yes(invertLook)}, {"reduce_motion", yes(reduceMotion)}};
+    };
+    auto dumpJson = [&]() {
+        std::string out = "{";
+        for (const auto& [k, v] : stateFields()) {
+            double n;
+            std::string value = v;
+            if (!(otw::asNumber(v, n) || v == "true" || v == "false")) {
+                value = "\"";
+                for (char c : v) {
+                    if (c == '"' || c == '\\') value += '\\', value += c;
+                    else if (c == '\n') value += "\\n";
+                    else value += c;
+                }
+                value += '"';
+            }
+            out += (out.size() > 1 ? ",\"" : "\"") + k + "\":" + value;
+        }
+        std::puts((out + "}").c_str());
+    };
+    auto make = [](int32_t type, int32_t scancode = 0, int32_t button = 0) {
+        StrataEvent ev{};
+        ev.type = type, ev.scancode = scancode, ev.button = button;
+        return ev;
+    };
+    auto push = [&](const StrataEvent& ev) { check(strata_push_event(engine, &ev), "scripted input"); };
+    auto pushKey = [&](const std::string& names, bool down, bool up) {  // "shift+m": every key down, then up in reverse
+        std::vector<int> codes;
+        for (size_t from = 0, plus = 0; plus != std::string::npos; from = plus + 1) {
+            plus = names.find('+', from);
+            codes.push_back(otw::scancodeForName(names.substr(from, plus == std::string::npos ? plus : plus - from)));
+        }
+        for (size_t i = 0; down && i < codes.size(); ++i) push(make(STRATA_EVENT_KEY_DOWN, codes[i]));
+        for (size_t i = codes.size(); up && i-- > 0;) push(make(STRATA_EVENT_KEY_UP, codes[i]));
+    };
+    auto runStep = [&](const otw::ScriptStep& st) {
+        const std::string& v = st.verb;
+        if (v == "key" || v == "down" || v == "up") {
+            pushKey(st.args[0], v != "up", v != "down");
+        } else if (v == "click" || v == "move") {
+            float x = 0, y = 0;
+            int button = 1;
+            if (v == "click" && st.args[0] == "place") {
+                const size_t i = static_cast<size_t>(std::atoi(st.args[1].c_str()));
+                const otw::MapLayout& l = mapLayout(true).layout;
+                if (i < 1 || i > manifest.places.size()) std::fprintf(stderr, "script line %d: no place %zu\n", st.line, i), ++failures;
+                else x = l.x(manifest.places[i - 1].east), y = l.y(manifest.places[i - 1].north);
+            } else if (v == "click" && st.args[0] == "map") {
+                const otw::MapLayout& l = mapLayout(true).layout;
+                x = l.left + static_cast<float>(std::atof(st.args[1].c_str())) * l.width;
+                y = l.top + static_cast<float>(std::atof(st.args[2].c_str())) * l.height;
+            } else {
+                x = static_cast<float>(std::atof(st.args[0].c_str()));
+                y = static_cast<float>(std::atof(st.args[1].c_str()));
+                if (st.args.size() > 2) button = std::atoi(st.args[2].c_str());
+            }
+            x /= mouseScale, y /= mouseScale;  // events carry window points, the screen is in pixels
+            StrataEvent motion = make(STRATA_EVENT_MOUSE_MOTION);
+            motion.x = x, motion.y = y;
+            push(motion);
+            if (v == "click") {
+                StrataEvent down = make(STRATA_EVENT_MOUSE_BUTTON_DOWN, 0, button);
+                down.x = x, down.y = y;
+                push(down);
+                StrataEvent up = down;
+                up.type = STRATA_EVENT_MOUSE_BUTTON_UP;
+                push(up);
+            }
+        } else if (v == "wheel") {
+            StrataEvent wheel = make(STRATA_EVENT_MOUSE_WHEEL);
+            wheel.y = static_cast<float>(std::atof(st.args[0].c_str()));
+            push(wheel);
+        } else if (v == "quit") {
+            push(make(STRATA_EVENT_QUIT));
+        } else if (v == "dump") {
+            dumpJson();
+        } else if (v == "expect") {  // the events before it are all handled by now: this is called only with the queue empty
+            std::string got, why;
+            bool known = false;
+            for (const auto& [k, value] : stateFields())
+                if (k == st.args[0]) got = value, known = true;
+            if (!known) why = "no such field";
+            const std::vector<std::string> want(st.args.begin() + 1, st.args.end());
+            if (known && otw::expectHolds(got, want, &why)) return;
+            std::string wanted;
+            for (const std::string& x : want) wanted += (wanted.empty() ? "" : " ") + x;
+            std::fprintf(stderr, "script line %d, frame %ld: expected %s %s, got \"%s\" (%s)\n", st.line, frame, st.args[0].c_str(), wanted.c_str(), got.c_str(), why.c_str());
+            ++failures;
+        }
+    };
+    // The next event: the engine's own, then (in a script) the steps that are due, each after everything before it was handled.
+    auto nextEvent = [&](StrataEvent& ev) -> bool {
+        for (;;) {
+            if (strata_poll_event(engine, &ev)) return true;
+            if (!scripted || nextStep >= steps.size() || steps[nextStep].frame > frame) return false;
+            runStep(steps[nextStep++]);
+        }
+    };
     while (running) {
         StrataEvent e;
-        while (strata_poll_event(engine, &e)) {
+        while (nextEvent(e)) {
             switch (e.type) {
             case STRATA_EVENT_QUIT: running = false; break;
             case STRATA_EVENT_RESIZED: strata_get_drawable_size(engine, &w, &h); break;
@@ -873,7 +1029,7 @@ int main(int argc, char** argv) {
             }
         }
         const auto now = Clock::now();
-        const float elapsed = std::chrono::duration<float>(now - last).count(), dt = otw::frameStep(elapsed);
+        const float elapsed = scripted ? 1.0f / 60.0f : std::chrono::duration<float>(now - last).count(), dt = otw::frameStep(elapsed);
         last = now;
         if (elapsed > 0) fps += (1.0f / elapsed - fps) * std::min(1.0f, elapsed * 2);  // about half a second of smoothing
         noteLeft -= dt;
@@ -903,7 +1059,21 @@ int main(int argc, char** argv) {
         if (held[kRightBracket]) light.time_of_day += dt * 0.05f;
         light.time_of_day -= std::floor(light.time_of_day);
         night.tick(dt);
-        if (!stream.update(walker.x, walker.z, 1) || !draw() || !check(strata_present(engine), "present")) running = false;
+        // A scripted run checks what the loop does, not how it looks (the shadows alone take a second a frame in software).
+        if (scripted) {
+            if (!stream.update(walker.x, walker.z, 1)) running = false;
+            updateViews();
+        } else if (!stream.update(walker.x, walker.z, 1) || !draw() || !check(strata_present(engine), "present")) {
+            running = false;
+        }
+        ++frame;
+        if (scripted && nextStep >= steps.size()) running = false;
+    }
+    if (scripted) {  // a run leaves the settings file as it was, so a test can start from the same one again
+        dumpJson();
+        strata_destroy(engine);
+        if (failures) std::fprintf(stderr, "old-town-walk: %d scripted check%s failed\n", failures, failures == 1 ? "" : "s");
+        return failures || !ok ? 1 : 0;
     }
     saveSettings(current(), a.settings);
     strata_destroy(engine);
