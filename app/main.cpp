@@ -358,6 +358,9 @@ int main(int argc, char** argv) {
         const std::string title = "Go to: a number key (0 is 10), a click or Enter. Esc closes";
         const std::string heading = title.size() <= panel.columns ? title : "Go to: a click or Enter. Esc closes";
         texts.push_back({panel.x + 8, panel.y + 8, panel.glyph, STRATA_TEXT_SHADOW, {gold[0], gold[1], gold[2], 1}, heading.c_str()});
+        // The row under the title says how to see them all, which the panel would otherwise keep quiet about.
+        const std::string tour = walk.active() ? "T skips to the next stop of the guided walk" : "T starts a guided walk through them all, in order";
+        if (tour.size() <= panel.columns) texts.push_back({panel.x + 8, panel.y + 8 + panel.rowHeight, panel.glyph, STRATA_TEXT_SHADOW, {white[0], white[1], white[2], 0.7f}, tour.c_str()});
         std::vector<std::string> rows;
         for (size_t i = 0; i < manifest.places.size(); ++i) rows.push_back(otw::placeRow(i, manifest.places[i].name));
         for (size_t i = 0; i < rows.size(); ++i)
@@ -463,6 +466,16 @@ int main(int argc, char** argv) {
         const auto& points = night.points();
         return (items.empty() || check(strata_submit_primitives(engine, items.data(), static_cast<int32_t>(items.size())), "lamp posts")) &&
                (points.empty() || check(strata_submit_points(engine, points.data(), static_cast<int32_t>(points.size())), "lamps"));
+    };
+    auto startOrSkipWalk = [&] {
+        if (!walk.active()) {
+            if (walk.start(manifest.places.size())) say("Guided walk: " + std::to_string(manifest.places.size()) + " landmarks. T skips one, Shift+T stops");
+            else say("There are no landmarks to walk to");
+        } else if (walk.skip()) {
+            say("Skipped to " + manifest.places[walk.next()].name);
+        } else {
+            say("That was the last landmark: the guided walk is over");
+        }
     };
     auto menuOpen = [&] { return bigMap || placesOpen; };  // a full-screen panel: the labels in the world stay out of it
     auto draw = [&]() -> bool {
@@ -688,6 +701,10 @@ int main(int argc, char** argv) {
                     else if (e.scancode == kUp && count > 0) placeSel = (placeSel + count - 1) % count;
                     else if (e.repeat) break;
                     else if (e.scancode == kEscape || e.scancode == kG) closePlaces();
+                    else if (e.scancode == kT && !held[225] && !held[229]) {
+                        closePlaces();
+                        startOrSkipWalk();  // as T does outside, which the panel's second row offers
+                    }
                     else if (numbered >= 0 || ((e.scancode == kEnter || e.scancode == kSpace) && placeSel < count)) {
                         if (goToPlace(numbered >= 0 ? static_cast<size_t>(numbered) : placeSel)) closePlaces();
                     }
@@ -736,13 +753,8 @@ int main(int argc, char** argv) {
                         } else {
                             say("No guided walk: T starts one");
                         }
-                    } else if (!walk.active()) {
-                        if (walk.start(manifest.places.size())) say("Guided walk: " + std::to_string(manifest.places.size()) + " landmarks. T skips one, Shift+T stops");
-                        else say("There are no landmarks to walk to");
-                    } else if (walk.skip()) {
-                        say("Skipped to " + manifest.places[walk.next()].name);
                     } else {
-                        say("That was the last landmark: the guided walk is over");
+                        startOrSkipWalk();
                     }
                 } else if (otw::timePresetForKey(e.scancode) >= 0) {
                     const int preset = otw::timePresetForKey(e.scancode);

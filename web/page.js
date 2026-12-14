@@ -214,6 +214,7 @@
       $("start").focus({preventScroll: true});
     } else {
       stored.set("old-town-walk-seen", "1");
+      forgetUndo();
       clearShared();
       started();
       canvas.focus();
@@ -660,7 +661,7 @@
   // Spots the player has named, kept in this browser only: the share link's fields, each believed only in its range, with
   // a name of at most 40 characters. A few at most, so the list stays short enough to scan on a phone.
   const BOOKMARKS = "old-town-walk-bookmarks", MAX_BOOKMARKS = 20, MAX_NAME = 40;
-  let bookmarks = [];
+  let bookmarks = [], undoDelete = null;  // the last one deleted and where it was, while its Undo row stays
   function loadBookmarks() {
     let saved = [];
     try { saved = JSON.parse(stored.get(BOOKMARKS) || "[]"); } catch (e) { /* none */ }
@@ -670,7 +671,7 @@
   }
   const keepBookmarks = () => stored.set(BOOKMARKS, JSON.stringify(bookmarks));
   function showBookmarks() {
-    $("bookmarkList").replaceChildren(...bookmarks.map((spot, i) => {
+    const rows = bookmarks.map((spot, i) => {
       const row = document.createElement("div"), go = document.createElement("button"), del = document.createElement("button");
       row.className = "bookmark";
       go.textContent = spot.name;
@@ -680,7 +681,15 @@
       del.addEventListener("click", () => deleteBookmark(i));
       row.append(go, del);
       return row;
-    }));
+    });
+    if (undoDelete) {  // in the deleted one's place, so a slip of the finger on the small delete button costs nothing
+      const undo = document.createElement("button");
+      undo.className = "bookmarkUndo";
+      undo.textContent = `Undo: put back ${undoDelete.spot.name}`;
+      undo.addEventListener("click", restoreBookmark);
+      rows.splice(Math.min(undoDelete.at, rows.length), 0, undo);
+    }
+    $("bookmarkList").replaceChildren(...rows);
     $("bookmarkSave").setAttribute("aria-disabled", String(bookmarks.length >= MAX_BOOKMARKS));
   }
   function saveBookmark() {
@@ -693,6 +702,7 @@
     bookmarks.push({name, e: Math.floor(s.east), n: Math.floor(s.north), y: Math.round(s.yaw) % 360, p: Math.round(s.pitch),
       h: clamp(Math.round(s.height), LINK.h), m: s.riding ? 1 : s.flying ? 2 : 0});
     $("bookmarkName").value = "";
+    undoDelete = null;
     keepBookmarks();
     showBookmarks();
     say(`Saved ${name}`);
@@ -704,9 +714,25 @@
   }
   function deleteBookmark(i) {
     const [gone] = bookmarks.splice(i, 1);
+    undoDelete = {spot: gone, at: i};  // until the panel closes or another bookmark is saved: no timer to race on a slow phone
     keepBookmarks();
     showBookmarks();
     say(`Deleted ${gone.name}`);
+  }
+  function forgetUndo() {
+    if (!undoDelete) return;
+    undoDelete = null;
+    showBookmarks();
+  }
+  function restoreBookmark() {
+    if (!undoDelete) return;
+    if (bookmarks.length >= MAX_BOOKMARKS) { say(`${MAX_BOOKMARKS} bookmarks is the most: delete one to make room`); return; }
+    const {spot, at} = undoDelete;
+    undoDelete = null;
+    bookmarks.splice(Math.min(at, bookmarks.length), 0, spot);
+    keepBookmarks();
+    showBookmarks();
+    say(`Put back ${spot.name}`);
   }
 
   /* ------------------------------------------------------- the map */
