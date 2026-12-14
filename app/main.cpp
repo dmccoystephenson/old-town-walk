@@ -463,7 +463,8 @@ int main(int argc, char** argv) {
                     helpOpen = helpAtStart = false;  // it has done its job, and H brings it back
                 }
                 if (e.scancode == kEscape) {
-                    if (mouseHeld) holdMouse(false);
+                    if (helpOpen) helpOpen = helpAtStart = false;  // close what is on top first
+                    else if (mouseHeld) holdMouse(false);
                     else running = false;
                 } else if (e.scancode == kF) {
                     toggleFlight();
