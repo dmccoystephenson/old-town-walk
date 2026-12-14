@@ -145,7 +145,8 @@ cmake -S . -B build/app && cmake --build build/app -j4
 
 To refresh the data, `uv run old-town-walk fetch` downloads it into `build/fetched`, which is never committed, because a
 full OpenStreetMap download carries contributor names and business contact details. `uv run old-town-walk sanitize` then
-reduces it to the geometry and the few tags the build reads. `uv run --group lidar old-town-walk lidar` downloads the
+reduces it to the geometry and the few tags the build reads. `uv run old-town-walk names` refreshes `data/raw/street-names.csv`,
+the street names on the signs. `uv run --group lidar old-town-walk lidar` downloads the
 survey's point tiles (about 260 MB, into `build/fetched/lidar`) and grids them, and `uv run old-town-walk roofs`
 samples the roof colours from aerial photographs it downloads into `build/fetched`.
 
@@ -179,7 +180,7 @@ python3 -m http.server 8000 --directory web-site
   on load. Precision stays the same wherever the tile is, which suits 32-bit floats.
 - **No seams.** Neighbours share their edge samples, and each height grid has one extra row all round so normals match
   across the edge. A feature belongs to the tile holding its centre, and may overhang into the next tile.
-- **Streaming is a pure function.** `app/streaming.h` takes the position and what is loaded, and returns what to load
+- **Streaming is a pure function.** streetkit's `streaming.h` takes the position and what is loaded, and returns what to load
   and unload. A tile loads within the load radius, stays until 200 m beyond it, and the budget keeps Strata under its
   limit of 256 meshes at four meshes a tile.
 - **Terrain is a static mesh per tile**, not `strata_set_terrain`, because Strata holds one terrain tile at a time.

@@ -1,7 +1,8 @@
 Old Town Walk: a 3D demo of Old Town Fort Collins
 
-A walkable, flyable 3D model of 2 km by 2 km of Old Town Fort Collins, Colorado, built only from open map and
-elevation data. Nothing to install.
+A walkable, flyable 3D model of 2 km by 2 km of Old Town Fort Collins, Colorado, built only from open data: the
+map, elevation, airborne lidar for the heights of buildings and trees, and roof colours sampled from aerial photographs.
+Nothing to install.
 
 To run it, unzip this folder and double-click old-town-walk.exe. Keep the tiles folder beside it.
 
@@ -33,5 +34,10 @@ Controls
 
 It needs a graphics card with OpenGL 4.5, which most PCs from the last decade have.
 
+Your settings are kept between runs in %APPDATA%\old-town-walk\settings.txt (paste %APPDATA% into the File Explorer
+address bar to find it). To keep the view level on the bike, close the game and add a line reduce_motion 1 to that
+file. Delete the file to go back to the defaults.
+
 See NOTICE.txt for the data licences. Map data is (c) OpenStreetMap contributors under the Open Database License.
-Elevation data is courtesy of the U.S. Geological Survey.
+Elevation data and lidar are courtesy of the U.S. Geological Survey, 3D Elevation Program. Roof colours are sampled
+from USDA NAIP imagery.
