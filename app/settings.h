@@ -47,7 +47,7 @@ constexpr const char* kHelpText =
     "Tab        status panel on / off\n"
     "Backspace  reset (again to undo)\n"
     "H          hide this help\n"
-    "Esc        free the mouse";
+    "Esc        hide help, free mouse";
 
 // What is kept from one run to the next.
 struct Settings {
