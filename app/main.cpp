@@ -513,7 +513,8 @@ int main(int argc, char** argv) {
                     say("Back at the start");
                 } else if (e.scancode == kP) {
                     char name[64];
-                    std::snprintf(name, sizeof name, "old-town-walk-%03d.png", shots++);
+                    do std::snprintf(name, sizeof name, "old-town-walk-%03d.png", shots++);  // never over an earlier run's
+                    while (std::filesystem::exists(name));
                     if (check(strata_save_screenshot_png(engine, name), "screenshot")) say(std::string("Saved ") + name);
                 }
                 break;
