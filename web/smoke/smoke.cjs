@@ -864,6 +864,7 @@ const SOLID = { east: 493580, north: 4492960 };  // inside a building, from the 
   check(/straight ahead|behind you|to your (left|right)/.test(await hud('#guideWhere')), `and says which way (${await hud('#guideWhere')})`);
   await walker.keyboard.press('KeyN');
   check((await hud('#guideNext')).startsWith(`Next: ${landmarks[1].name}, `), 'N skips to the next landmark');
+  await walker.evaluate(() => document.exitPointerLock());  // a locked mouse has no cursor to click with; a real Esc frees it, as the help says
   await walker.locator('#guideSkip').click();
   check((await hud('#guideNext')).startsWith(`Next: ${landmarks[2].name}, `), 'the Skip button does the same');
   await walker.evaluate((p) => window.oldTownWalk.travel({ east: p.east, north: p.north }), landmarks[2]);
@@ -878,6 +879,7 @@ const SOLID = { east: 493580, north: 4492960 };  // inside a building, from the 
   check(!(await walker.locator('#guide').isVisible()) && (await hud('#note')).includes('stopped'), 'G stops the guided walk');
   await walker.keyboard.press('KeyG');
   check(await walker.locator('#guide').isVisible(), 'and starts it again');
+  await walker.evaluate(() => document.exitPointerLock());
   await walker.locator('#guideStop').click();
   check(!(await walker.locator('#guide').isVisible()), 'the Stop button ends it');
   await walker.close();
