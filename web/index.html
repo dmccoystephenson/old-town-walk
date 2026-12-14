@@ -96,9 +96,15 @@
   #shareLink { width: 100%; min-height: 48px; margin-top: 8px; padding: 0 10px; font: 13px ui-monospace, Menlo, Consolas, monospace;
     color: var(--text); background: var(--btn); border: 2px solid var(--line); border-radius: 10px;
     -webkit-user-select: text; user-select: text; touch-action: manipulation; }
-  #allKeys, #settings, #places { margin: 10px 0 4px; border-top: 1px solid var(--line); scroll-margin-bottom: 28px; }  /* the next button peeks out, so it is plain there is more */
-  #allKeys summary, #settings summary, #places summary { padding: 14px 4px; font-weight: 700; cursor: pointer; touch-action: manipulation; }
-  #allKeys summary:focus-visible, #settings summary:focus-visible, #places summary:focus-visible { outline: 3px solid var(--accent); }
+  #allKeys, #settings, #places, #streets { margin: 10px 0 4px; border-top: 1px solid var(--line); scroll-margin-bottom: 28px; }  /* the next button peeks out, so it is plain there is more */
+  #allKeys summary, #settings summary, #places summary, #streets summary { padding: 14px 4px; font-weight: 700; cursor: pointer; touch-action: manipulation; }
+  #allKeys summary:focus-visible, #settings summary:focus-visible, #places summary:focus-visible, #streets summary:focus-visible { outline: 3px solid var(--accent); }
+  #streetSearch { width: 100%; min-height: 48px; margin-bottom: 8px; padding: 0 12px; font: inherit; color: var(--text); background: var(--btn);
+    border: 2px solid var(--line); border-radius: 12px; -webkit-user-select: text; user-select: text; touch-action: manipulation; }
+  #streetSearch:focus-visible { outline: 3px solid var(--accent); }
+  #streetResults button { display: block; width: 100%; min-height: 44px; margin-bottom: 6px; text-align: left; touch-action: manipulation; }
+  #help #streetSaid { margin: 4px 0 8px; color: var(--text); }
+  #help #streetSaid:empty { margin: 0; }
   #placeList button { display: block; width: 100%; min-height: 44px; margin-bottom: 6px; text-align: left; touch-action: manipulation; }
   /* Unlike the buttons on the map, these sit in a panel that scrolls, so a finger on one must still pan it. */
   .setting { display: grid; grid-template-columns: minmax(0, 1fr) 48px 68px 48px; gap: 6px; align-items: center; margin-bottom: 6px; }
@@ -186,7 +192,7 @@
   <h1>Old Town Walk</h1>
   <button id="continueBtn" hidden>Continue where you left off</button>
   <p class="lead">Walk, ride a bike or fly around a 2 km square of Old Town Fort Collins, built from open map and elevation data.</p>
-  <p>Places, below, takes you to a landmark and tells a little of its history, or leads you to each in turn.</p>
+  <p>Places, below, takes you to a landmark and tells a little of its history, or leads you to each in turn. Find a street goes to a street by name.</p>
   <dl class="keys">
     <dt>W A S D</dt><dd>Walk. Shift goes faster</dd>
     <dt>Mouse, arrows</dt><dd>Look. Esc frees the mouse</dd>
@@ -230,6 +236,12 @@
     <summary>Places</summary>
     <button id="guideBtn">Walk the landmarks</button>
     <div id="placeList"></div>
+  </details>
+  <details id="streets" hidden>
+    <summary>Find a street</summary>
+    <input id="streetSearch" type="search" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="go" placeholder="Street name" aria-label="Street name">
+    <div id="streetResults"></div>
+    <p id="streetSaid" role="status"></p>
   </details>
   <details id="settings" hidden>
     <summary>Settings</summary>
