@@ -23,8 +23,8 @@ fly, climb and descend. Tiles are downloaded as they are needed, so the map cost
 walk all of it. Your settings, and a note that you have seen the controls, are kept in that browser only, and nothing
 is reported. A link to a spot is made only when you ask for one, and nothing about it is stored or reported. The same
 holds for the last spot you left off at (offered as "Continue where you left off" on your next visit) and for bookmarks
-you name: they stay in that browser. The controls panel also has Find a street, a guided walk through the landmarks (G, N
-to skip) and dawn, noon, dusk and night buttons (keys 1 to 4).
+you name: they stay in that browser. The controls panel also has Find a street, a guided walk through the landmarks (T starts it
+and skips to the next, Shift+T stops it) and dawn, noon, dusk and night buttons (keys 1 to 4).
 
 **On Windows**, download `old-town-walk-windows.zip` from the
 [latest release](https://github.com/dmccoystephenson/old-town-walk/releases/latest), unzip it, and double-click
@@ -116,10 +116,10 @@ button opens. Zoom, field of view and screenshots need a keyboard.
 | Z | Hold to zoom in on something far away |
 | B | Get on or off the bike: W pedals, S brakes and backs up, A and D steer, Shift goes faster |
 | M | Show or hide the map in the corner (the desktop viewer remembers it), also with the Map button in a browser. Shift+M, or a click on the map, opens it large, where a click on a spot or a numbered landmark takes you there. Esc or M closes it. |
-| G | Desktop: list the landmarks. A number key (1 to 9, 0 for the tenth), a click or Enter takes you to one and tells a little of its history; the arrow keys choose, Esc or G closes. The large map numbers the landmarks the same way. In a browser, the Places section of the controls panel does the same. |
+| G | Desktop: list the landmarks. A number key (1 to 9, 0 for the tenth), a click or Enter takes you to one and tells a little of its history; the arrow keys choose, Esc or G closes. The large map numbers the landmarks the same way. In a browser, G opens the controls panel at its Places section, which does the same. |
 | R | Back to where you started. R again straight away goes back to where you were. |
 | 1, 2, 3, 4 | Desktop: jump to dawn, noon, dusk or night |
-| T | Desktop: start a guided walk through the landmarks in order. The panel says how far the next one is and which way, and its sentence shows on arriving. T again skips one, Shift+T stops. |
+| T | Start a guided walk through the landmarks in order. The panel says how far the next one is and which way, and its sentence shows on arriving. T again skips one, Shift+T stops. In a browser the Places section of the controls panel has a button for it too. |
 | `[` and `]` | Time of day. Street lamps and lit windows come on as the sun goes down, and the posts stand all day. |
 | P | Save a screenshot, as a download in a browser |
 | L | Browser only: share a link to where you are, with your view, mode and the time of day. The controls panel has a button for it. |

@@ -862,8 +862,8 @@ const SOLID = { east: 493580, north: 4492960 };  // inside a building, from the 
   check(!(await walker.locator('#help').isVisible()) && await walker.locator('#guide').isVisible(), 'it closes the panel and shows the guide');
   check((await hud('#guideNext')).startsWith(`Next: ${landmarks[0].name}, `) && /m$/.test(await hud('#guideNext')), `the guide names the first landmark and its distance (${await hud('#guideNext')})`);
   check(/straight ahead|behind you|to your (left|right)/.test(await hud('#guideWhere')), `and says which way (${await hud('#guideWhere')})`);
-  await walker.keyboard.press('KeyN');
-  check((await hud('#guideNext')).startsWith(`Next: ${landmarks[1].name}, `), 'N skips to the next landmark');
+  await walker.keyboard.press('KeyT');
+  check((await hud('#guideNext')).startsWith(`Next: ${landmarks[1].name}, `), 'T skips to the next landmark');
   await walker.evaluate(() => document.exitPointerLock());  // a locked mouse has no cursor to click with; a real Esc frees it, as the help says
   await walker.locator('#guideSkip').click();
   check((await hud('#guideNext')).startsWith(`Next: ${landmarks[2].name}, `), 'the Skip button does the same');
@@ -872,16 +872,20 @@ const SOLID = { east: 493580, north: 4492960 };  // inside a building, from the 
   check((await hud('#note')).includes(landmarks[2].sentence.slice(0, 30)), 'arriving tells the landmark\'s sentence and moves on to the next');
   await walker.keyboard.press('KeyH');
   const before = (await hud('#guideNext'));
-  await walker.keyboard.press('KeyN');
+  await walker.keyboard.press('KeyT');
   check(await hud('#guideNext') === before, 'with the panel open, the guide waits');
   await walker.keyboard.press('KeyH');
-  await walker.keyboard.press('KeyG');
-  check(!(await walker.locator('#guide').isVisible()) && (await hud('#note')).includes('stopped'), 'G stops the guided walk');
-  await walker.keyboard.press('KeyG');
-  check(await walker.locator('#guide').isVisible(), 'and starts it again');
+  await walker.keyboard.press('Shift+KeyT');
+  check(!(await walker.locator('#guide').isVisible()) && (await hud('#note')).includes('stopped'), 'Shift+T stops the guided walk');
+  await walker.keyboard.press('KeyT');
+  check(await walker.locator('#guide').isVisible(), 'and T starts it again');
   await walker.evaluate(() => document.exitPointerLock());
   await walker.locator('#guideStop').click();
   check(!(await walker.locator('#guide').isVisible()), 'the Stop button ends it');
+  await walker.keyboard.press('KeyG');
+  check(await walker.locator('#help').isVisible() && await walker.locator('#placeList').isVisible(), 'G opens the panel at the Places list');
+  await walker.keyboard.press('KeyG');
+  check(!(await walker.locator('#help').isVisible()), 'and G again closes it');
   // How far a spot is from the nearest stretch of road whose street name matches, from the manifest's road lines.
   const streetNames = new Map([...manifest.matchAll(/^street (\S+) (.+)$/gm)].map((m) => [m[1], m[2]]));
   const roadLines = [...manifest.matchAll(/^road (\S+) (.+)$/gm)].map((m) => ({ name: streetNames.get(m[1]) || '', pts: m[2].trim().split(/\s+/).map(Number) }));
