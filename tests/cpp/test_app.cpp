@@ -773,6 +773,8 @@ static void testScript() {
     CHECK(otw::expectHolds("3", {"!=", "4"}) && !otw::expectHolds("4", {"!=", "4"}));
     CHECK(otw::expectHolds("5", {">", "4"}) && otw::expectHolds("5", {"<", "6"}) && !otw::expectHolds("x", {"<", "6"}));
     CHECK(otw::expectHolds("100.4", {"near", "100", "0.5"}) && !otw::expectHolds("101", {"near", "100", "0.5"}));
+}
+
 // A small map: tile (0,0) only, so a street whose roads lie elsewhere is not on it.
 static otw::Manifest searchMap() {
     otw::Manifest m;

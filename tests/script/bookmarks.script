@@ -1,5 +1,6 @@
 # Bookmarks: the file's two are listed; K opens the panel; S saves here; Enter goes; X deletes and U puts it back.
 0 expect bookmark_count 2
+0 key esc
 0 expect panel none
 0 key k
 0 expect panel bookmarks
@@ -8,9 +9,7 @@
 0 expect bookmarks ~ Bookmark 3
 0 expect status ~ Saved Bookmark 3
 # Go to the first: Down to its row, Enter.
-10 key down
-10 key down
-10 key down
+10 expect panel_row 3
 10 key down
 10 expect panel_row 0
 10 key down
