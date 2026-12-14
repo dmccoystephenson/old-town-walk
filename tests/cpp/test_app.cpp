@@ -8,6 +8,7 @@
 #include "otw.h"
 #include "bike_view.h"
 #include "exe_dir.h"
+#include "guided_walk.h"
 #include "map_view.h"
 #include "places.h"
 #include "places_panel.h"
@@ -652,6 +653,33 @@ static void testTimePresets() {
     CHECK(otw::timePresetText(1) == "Noon, 12:00" && otw::timePresetText(0) == "Dawn, 06:29" && otw::timePresetText(3) == "Night, 22:05");
 }
 
+static void testGuidedWalk() {
+    std::vector<otw::Place> places = {{0, 0, "A", "a"}, {300, 0, "B", "b"}, {300, 400, "C", "c"}};
+    otw::GuidedWalk walk;
+    CHECK(!walk.active() && !walk.start(0) && !walk.active() && walk.update(places, 0, 0) == nullptr);
+    CHECK(walk.start(places.size()) && walk.active() && walk.next() == 0 && walk.count() == 3);
+    // Far from the first landmark nothing happens; within its reach it is told once, and the walk moves on.
+    CHECK(walk.update(places, 100, 0) == nullptr && walk.next() == 0);
+    const otw::Place* came = walk.update(places, 10, 10);
+    CHECK(came == &places[0] && walk.next() == 1 && walk.active());
+    CHECK(walk.update(places, 10, 10) == nullptr);  // standing at A again is not B
+    CHECK(walk.skip() && walk.next() == 2);
+    came = walk.update(places, 300, 390);  // the last one: told, and the walk is over
+    CHECK(came == &places[2] && !walk.active());
+    CHECK(!walk.skip() && walk.update(places, 300, 400) == nullptr);
+    CHECK(walk.start(places.size()) && walk.skip() && walk.skip() && !walk.skip() && !walk.active());  // skipping past the last ends it
+    walk.start(places.size());
+    walk.stop();
+    CHECK(!walk.active());
+    // Which way to turn: 0 ahead, 90 right. Facing north, a spot to the east is to the right.
+    CHECK(std::fabs(otw::turnToFace(0, 0, 0, 100, 0) - 90) < 0.01f && std::fabs(otw::turnToFace(0, 0, 0, 0, 100)) < 0.01f);
+    CHECK(std::fabs(otw::turnToFace(90, 0, 0, 100, 0)) < 0.01f && std::fabs(otw::turnToFace(350, 0, 0, 0, 100) - 10) < 0.01f);
+    CHECK(std::fabs(otw::turnToFace(10, 0, 0, 0, 100) - 350) < 0.01f);
+    CHECK(std::string(otw::sideWord(0)) == "ahead" && std::string(otw::sideWord(350)) == "ahead" && std::string(otw::sideWord(90)) == "to your right");
+    CHECK(std::string(otw::sideWord(180)) == "behind you" && std::string(otw::sideWord(270)) == "to your left");
+    CHECK(otw::nextText("Avery Block", 243) == "Next: Avery Block, 240 m" && otw::nextText("X", 1250) == "Next: X, 1.2 km" && otw::nextText("X", 36) == "Next: X, 40 m");
+}
+
 static void testMap() {
     otw::Manifest m;
     m.tileSize = 500;
@@ -734,6 +762,7 @@ int main(int argc, char** argv) {
     testTravelDirection();
     testHelpFits();
     testMap();
+    testGuidedWalk();
     testTimePresets();
     testPlacesPanel();
     if (failures) std::fprintf(stderr, "%d failure(s)\n", failures);
