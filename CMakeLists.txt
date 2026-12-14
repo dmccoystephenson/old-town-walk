@@ -114,7 +114,14 @@ add_test(NAME render_places
 add_test(NAME render_guided
   COMMAND $<TARGET_FILE:old-town-walk> --headless --width 640 --height 360 --guided --hud --map --yaw 20
           --tiles ${CMAKE_CURRENT_SOURCE_DIR}/build/tiles --screenshot ${CMAKE_CURRENT_BINARY_DIR}/guided.png)
-set_tests_properties(render_walk render_fly render_continue render_map render_big_map render_places render_guided PROPERTIES ENVIRONMENT "LIBGL_ALWAYS_SOFTWARE=1;GALLIUM_DRIVER=llvmpipe")
+# The street search with a name typed, and the bookmarks panel with two saved spots.
+add_test(NAME render_streets
+  COMMAND $<TARGET_FILE:old-town-walk> --headless --width 640 --height 480 --streets moun --yaw 90
+          --tiles ${CMAKE_CURRENT_SOURCE_DIR}/build/tiles --screenshot ${CMAKE_CURRENT_BINARY_DIR}/streets.png)
+add_test(NAME render_bookmarks
+  COMMAND $<TARGET_FILE:old-town-walk> --headless --width 640 --height 480 --bookmarks --settings ${CMAKE_CURRENT_SOURCE_DIR}/tests/cpp/bookmarks.txt
+          --tiles ${CMAKE_CURRENT_SOURCE_DIR}/build/tiles --screenshot ${CMAKE_CURRENT_BINARY_DIR}/bookmarks.png)
+set_tests_properties(render_walk render_fly render_continue render_map render_big_map render_places render_guided render_streets render_bookmarks PROPERTIES ENVIRONMENT "LIBGL_ALWAYS_SOFTWARE=1;GALLIUM_DRIVER=llvmpipe")
 
 # Scripted input (docs/scripted-input.md): each tests/script/NAME.script plays keys and clicks into the real event loop and
 # checks the state. NAME.settings, if there, is the settings file it starts from; otherwise there are none to read.

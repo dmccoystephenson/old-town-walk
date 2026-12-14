@@ -23,21 +23,23 @@ each after the events before it were handled; frame N's movement happens after i
 | `click X Y [BUTTON]` | move the mouse and click, in pixels |
 | `click place N` | click landmark N (from 1) on the large map |
 | `click map FX FY` | click a spot on the large map, as fractions (0 to 1) of its area |
+| `type TEXT` | typed text (what the street search takes after `key slash`) |
 | `move X Y`, `wheel Y` | mouse move, scroll |
 | `expect FIELD ...` | check the state (below) |
 | `dump` | print the state as JSON now |
 | `quit` | close the window |
 
 Key names: `a`-`z`, `0`-`9`, `enter`, `esc`, `backspace`, `tab`, `space`, `minus`, `equals`, `lbracket`,
-`rbracket`, `comma`, `period`, `pageup`, `pagedown`, arrows (`left`, `up`, ...), `ctrl`, `shift`.
+`rbracket`, `comma`, `period`, `slash`, `delete`, `pageup`, `pagedown`, arrows (`left`, `up`, ...), `ctrl`, `shift`.
 
 `expect FIELD VALUE` (numbers within 0.001, otherwise exact), `FIELD != VALUE`, `FIELD ~ TEXT` (contains),
 `FIELD < N`, `FIELD > N`, `FIELD near N TOLERANCE`.
 
 Fields: `frame east north yaw pitch height from_start_m mode time panel help_page map_corner hud mouse_held
 walk_active walk_next walk_count place_sel nearest_place nearest_place_m status status_visible settings_undo
-start_undo walk_speed fly_speed bike_speed view_radius fov sensitivity invert_look reduce_motion`.
-`east`/`north` are metres from the usual start, `mode` is walk, fly or bike, `panel` is none, help, bigmap or places,
+start_undo walk_speed fly_speed bike_speed view_radius fov sensitivity invert_look reduce_motion query bookmark_count
+bookmarks undo_row panel_row street_here`.
+`east`/`north` are metres from the usual start, `mode` is walk, fly or bike, `panel` is none, help, bigmap, places, streets or bookmarks (`query` is what is typed in the search, `bookmarks` the saved names joined by `; `, `street_here` the street within 40 m),
 `walk_next` is the walk's next stop from 0 (-1 when no walk), `status` is the last message shown.
 
 The scripts in `tests/script/` run under `ctest` against `build/tiles`.

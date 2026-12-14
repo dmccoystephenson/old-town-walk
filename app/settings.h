@@ -6,6 +6,9 @@
 #include <cstdio>
 #include <sstream>
 #include <string>
+#include <vector>
+
+#include "bookmarks.h"
 
 namespace otw {
 
@@ -55,6 +58,8 @@ constexpr const char* kHelpMore =
     "M          map on / off\n"
     "Shift+M    big map: click to go\n"
     "G          list the landmarks\n"
+    "/          find a street\n"
+    "K          bookmarks\n"
     "1 2 3 4    dawn noon dusk night\n"
     "T          guided walk, then skip\n"
     "Shift+T    stop the guided walk\n"
@@ -78,13 +83,27 @@ struct Settings {
     bool reduceMotion = false;  // keeps the view level on the bike
     bool map = true;  // the map in the corner
     Spot spot = {};
+    std::vector<Bookmark> bookmarks = {};  // saved spots, a line each after the numbers
 };
 
 // One "name value" a line. Anything unknown or unreadable keeps its default, and values are held to their ranges, so
 // a hand-edited or older file cannot leave the viewer in a bad state.
 inline Settings parseSettings(const std::string& text) {
     Settings s;
-    std::istringstream lines(text);
+    // Bookmark lines carry a name with spaces, so they are read apart; the rest is "name value" pairs as ever.
+    std::string numbers, line;
+    {
+        std::istringstream all(text);
+        while (std::getline(all, line)) {
+            Bookmark b;
+            if (line.compare(0, 9, "bookmark ") == 0) {
+                if (s.bookmarks.size() < kMaxBookmarks && parseBookmark(line.substr(9), b)) s.bookmarks.push_back(b);
+            } else {
+                numbers += line + "\n";
+            }
+        }
+    }
+    std::istringstream lines(numbers);
     std::string name;
     float value;
     while (lines >> name) {
@@ -124,7 +143,9 @@ inline std::string formatSettings(const Settings& s) {
                   static_cast<double>(s.sensitivity), static_cast<double>(s.fov), s.panel ? 1 : 0, s.invertLook ? 1 : 0, static_cast<double>(s.bikeSpeed), s.reduceMotion ? 1 : 0, s.map ? 1 : 0,
                   s.spot.saved ? 1 : 0, static_cast<double>(s.spot.east), static_cast<double>(s.spot.north), static_cast<double>(s.spot.yaw),
                   static_cast<double>(s.spot.pitch), static_cast<double>(s.spot.height), s.spot.flying ? 1 : 0, s.spot.riding ? 1 : 0);
-    return text;
+    std::string out = text;
+    for (const Bookmark& b : s.bookmarks) out += formatBookmark(b);
+    return out;
 }
 
 // Seconds of movement a frame gets. Long enough to keep the speed honest at 4 frames a second, and short enough
