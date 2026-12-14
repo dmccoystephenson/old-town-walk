@@ -495,7 +495,13 @@
     $("guideBtn").textContent = "Walk the landmarks";
     if (text) say(text);
   }
-  function toggleGuide() { if (guide) stopGuide("Guided walk stopped"); else startGuide(); }
+  function showPlaces() {
+    $("places").hidden = $("placeList").childElementCount === 0;
+    if ($("places").hidden) return;
+    $("places").open = true;
+    $("places").scrollIntoView({block: "nearest"});
+    $("placeList").querySelector("button").focus({preventScroll: true});
+  }
   function skipLandmark() {
     if (!guide || guide.done) return;
     if (++guide.index >= landmarks.length) { finishGuide(); return; }
@@ -955,8 +961,15 @@
         if (!settings.status) note("Panel hidden: Tab brings it back");
       }
       if (!e.repeat && e.code === "KeyH") setHelp(!helpOpen());
-      if (!e.repeat && e.code === "KeyG" && shown && !helpOpen()) toggleGuide();
-      if (!e.repeat && e.code === "KeyN" && guide && !helpOpen()) skipLandmark();
+      if (!e.repeat && e.code === "KeyT" && shown && !helpOpen()) {  // as the desktop app: T starts the walk or skips to the next landmark, Shift+T stops it
+        if (e.shiftKey) { if (guide) stopGuide("Guided walk stopped"); }
+        else if (guide) skipLandmark();
+        else startGuide();
+      }
+      if (!e.repeat && e.code === "KeyG" && shown) {  // the Places list, as on the desktop
+        if (helpOpen() && $("places").open) setHelp(false);
+        else { if (!helpOpen()) setHelp(true); showPlaces(); }
+      }
       if (e.code === "Escape" && helpOpen()) setHelp(false);
       if (!e.repeat && e.code === "KeyR") goToStart();
       if (e.code === "Comma") changeSensitivity(-1);
