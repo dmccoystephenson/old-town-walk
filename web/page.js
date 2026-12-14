@@ -841,11 +841,12 @@
 
   /* ------------------------------------------------------- frames */
   function frame(t, now, dt) {
-    const ahead = move.ahead + keyed("KeyW", "KeyS"), right = move.right + keyed("KeyD", "KeyA");
-    const up = (lift.up ? 1 : 0) - (lift.down ? 1 : 0) +
-      (held.has("KeyE") || held.has("Space") ? 1 : 0) - (held.has("KeyQ") ? 1 : 0);
+    const go = helpOpen() ? 0 : 1;  // the panel is a pause: keys pressed in it and the stick behind it do not walk
+    const ahead = go * (move.ahead + keyed("KeyW", "KeyS")), right = go * (move.right + keyed("KeyD", "KeyA"));
+    const up = go * ((lift.up ? 1 : 0) - (lift.down ? 1 : 0) +
+      (held.has("KeyE") || held.has("Space") ? 1 : 0) - (held.has("KeyQ") ? 1 : 0));
     const run = move.run || held.has("ShiftLeft") || held.has("ShiftRight");
-    if (!flying && held.has("Space")) mod._otw_jump();
+    if (go && !flying && held.has("Space")) mod._otw_jump();
     dyaw += keyed("ArrowRight", "ArrowLeft") * KEY_DEG * dt;
     dpitch += keyed("ArrowUp", "ArrowDown") * KEY_DEG * 0.66 * dt;
     zoom += ((held.has("KeyZ") ? ZOOMED : 1) - zoom) * Math.min(1, dt * 12);
