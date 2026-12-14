@@ -196,6 +196,7 @@
 
   function started() {  // the panel is now a pause, not a welcome
     $("start").textContent = "Back to the walk";
+    $("continueBtn").hidden = true;
     $("homeBtn").hidden = false;
     $("shareBtn").hidden = false;
     $("settings").hidden = false;
@@ -354,6 +355,52 @@
       return;
     }
     if (spot.t !== undefined) shiftSun((spot.t - clockMinutes()) / 60);
+  }
+
+  // The last spot, kept in this browser only, so that a returning visit can offer to carry on from there. The same
+  // fields as a link, each believed only in its range, and never read while a link is being followed.
+  const LAST = "old-town-walk-last", LAST_EVERY_MS = 5000, LAST_FAR_M = 25;
+  let lastSaved = 0, lastSpot = null;
+  function keepSpot(force) {
+    const now = performance.now();
+    if (!shown || (!force && now - lastSaved < LAST_EVERY_MS) || !$("continueBtn").hidden) return;
+    const s = status();
+    if (s.arriving) return;
+    lastSaved = now;
+    stored.set(LAST, JSON.stringify({e: Math.floor(s.east), n: Math.floor(s.north), y: Math.round(s.yaw) % 360, p: Math.round(s.pitch),
+      h: clamp(Math.round(s.height), LINK.h), m: s.riding ? 1 : s.flying ? 2 : 0}));
+  }
+  function readSpot() {
+    let saved = null;
+    try { saved = JSON.parse(stored.get(LAST) || "null"); } catch (e) { return null; }
+    if (!saved || typeof saved !== "object") return null;
+    for (const key of ["e", "n", "y", "p", "h", "m"]) {
+      const [low, high] = LINK[key];
+      if (!(typeof saved[key] === "number" && saved[key] >= low && saved[key] <= high)) return null;
+    }
+    return Number.isInteger(saved.m) ? saved : null;
+  }
+  // A returning visit that ended somewhere other than the start opens the panel with a way to carry on from there.
+  function offerContinue() {
+    if (search.has("e") || search.has("n")) return;  // a link wins
+    const spot = readSpot(), here = status();
+    if (!spot || Math.hypot(spot.e - here.east, spot.n - here.north) < LAST_FAR_M) return;
+    lastSpot = spot;
+    $("continueBtn").hidden = false;
+    $("start").textContent = "Start walking";
+    if (!helpOpen()) setHelp(true);
+    $("continueBtn").focus({preventScroll: true});
+  }
+  function carryOn() {
+    const spot = lastSpot;
+    $("continueBtn").hidden = true;
+    lastSpot = null;
+    if (spot && travel({east: spot.e, north: spot.n, yaw: spot.y, pitch: spot.p, height: spot.h, mode: spot.m})) {
+      setHelp(false);
+      note("Back where you left off");
+    } else {
+      say("That spot is off the map, so this is the usual start");
+    }
   }
 
   // The panel draws over the messages, so with it open the answer goes in the panel.
@@ -834,6 +881,9 @@
     $("mapBtn").addEventListener("click", () => { toggleMap(); if (!helpOpen()) canvas.focus(); });
     $("helpBtn").addEventListener("click", () => setHelp(!helpOpen()));
     $("start").addEventListener("click", () => setHelp(false));
+    $("continueBtn").addEventListener("click", carryOn);
+    window.addEventListener("pagehide", () => keepSpot(true));
+    document.addEventListener("visibilitychange", () => { if (document.hidden) keepSpot(true); });
     $("homeBtn").addEventListener("click", () => { goToStart(); setHelp(false); });
     $("shareBtn").addEventListener("click", share);
     const stepper = (name, change, step) => {
@@ -889,8 +939,10 @@
         if (stored.get("old-town-walk-seen") !== "1") setHelp(true);
         else started();
         arriveFromLink();
+        offerContinue();
       }
     }
+    keepSpot(false);
   }
 
   function status() { return JSON.parse(mod.UTF8ToString(mod._otw_status())); }

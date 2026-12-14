@@ -792,6 +792,43 @@ const SOLID = { east: 493580, north: 4492960 };  // inside a building, from the 
   check(welcomed.welcome && !welcomed.share, 'and a new visitor still gets the welcome');
   const offMap = await follow('e=300000&n=4492700&m=2&t=60', true);
   check(atStart(offMap) && offMap.said.includes('off the map'), 'a spot off the map is ignored, and the player is told, above the welcome');
+  // A returning visit that left off somewhere else offers to carry on from there; a link still wins, and junk is ignored.
+  const returning = async (saved, query = '') => {
+    const tab = await context.newPage(), problems = [];
+    tab.on('pageerror', (e) => problems.push(String(e)));
+    await tab.addInitScript((value) => {
+      localStorage.setItem('old-town-walk-seen', '1');
+      if (value) localStorage.setItem('old-town-walk-last', value); else localStorage.removeItem('old-town-walk-last');
+    }, saved && JSON.stringify(saved));
+    await tab.goto(`${url}${url.includes('?') ? '&' : '?'}${query}`);
+    await tab.waitForFunction(() => window.oldTownWalk && window.oldTownWalk.status().ready === 1 && window.oldTownWalk.status().arriving === 0, null, { timeout: 180000 });
+    await sleep(500);
+    check(problems.length === 0, 'returning visit: no page errors' + (problems.length ? ': ' + problems.join(' | ') : ''));
+    return tab;
+  };
+  const lastSpot = { e: +linked.e, n: +linked.n, y: 90, p: 0, h: 2, m: 0 };
+  const back = await returning(lastSpot);
+  const carryOn = back.locator('#continueBtn');
+  check(await back.locator('#help').isVisible() && await carryOn.isVisible(), 'a returning visit offers "Continue where you left off" in the welcome panel');
+  const carryBox = await carryOn.boundingBox();
+  check(carryBox.height >= 44 && carryBox.x >= 0 && carryBox.x + carryBox.width <= back.viewportSize().width, 'the Continue button is big enough and inside the screen');
+  await carryOn.click();
+  await back.waitForFunction(() => window.oldTownWalk.status().arriving === 0, null, { timeout: 120000 });
+  const carried = await back.evaluate(() => window.oldTownWalk.status());
+  check(Math.hypot(carried.east - lastSpot.e, carried.north - lastSpot.n) < 3 && carried.yaw === 90, 'Continue goes back to the spot, facing the same way');
+  check(!(await back.locator('#help').isVisible()) && (await back.locator('#note').textContent()).includes('left off'), 'and closes the panel, saying so');
+  await back.close();
+  const linkedBack = await returning(lastSpot, 'e=493300&n=4492700&y=45');
+  check(!(await linkedBack.locator('#continueBtn').isVisible()) && !(await linkedBack.locator('#help').isVisible()), 'a shared link wins over the last spot');
+  await linkedBack.close();
+  for (const junk of [{ e: 'x' }, { ...lastSpot, e: 5 }, { ...lastSpot, m: 1.5 }]) {
+    const ignored = await returning(junk);
+    check(!(await ignored.locator('#continueBtn').isVisible()) && !(await ignored.locator('#help').isVisible()), `a saved spot that cannot be believed is ignored (${JSON.stringify(junk)})`);
+    await ignored.close();
+  }
+  const atTheStart = await returning({ e: Math.floor(first.east), n: Math.floor(first.north), y: 225, p: 0, h: 2, m: 0 });
+  check(!(await atTheStart.locator('#continueBtn').isVisible()) && !(await atTheStart.locator('#help').isVisible()), 'a last spot at the usual start offers nothing');
+  await atTheStart.close();
   // First-load failures: each ends on a message with a next step and a "Try again" button, never a blank page.
   const fails = async (label, setup, wanted) => {
     const ctx = await browser.newContext({ viewport: { width: 390, height: 700 } });

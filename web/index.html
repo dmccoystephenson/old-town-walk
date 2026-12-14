@@ -86,6 +86,8 @@
   #help .fingers { display: none; }
   #start { width: 100%; background: var(--btn-on); border-color: var(--accent); margin-top: 6px; touch-action: manipulation; }
   body.touch #note { top: 122px; }  /* below the status panel, which a phone is too narrow to pass */
+  #continueBtn { width: 100%; background: var(--btn-on); border-color: var(--accent); margin: 2px 0 8px; touch-action: manipulation; }
+  #continueBtn[hidden] { display: none; }
   #homeBtn { width: 100%; margin-top: 8px; touch-action: manipulation; }
   #homeBtn[hidden] { display: none; }
   #shareBtn { width: 100%; margin-top: 8px; touch-action: manipulation; }
@@ -158,6 +160,7 @@
 </div>
 <div id="help" role="dialog" aria-label="Controls and settings">
   <h1>Old Town Walk</h1>
+  <button id="continueBtn" hidden>Continue where you left off</button>
   <p class="lead">Walk, ride a bike or fly around a 2 km square of Old Town Fort Collins, built from open map and elevation data.</p>
   <p>Places, below, takes you to a landmark and tells a little of its history.</p>
   <dl class="keys">
