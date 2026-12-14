@@ -266,12 +266,22 @@
     keepSettings();
     note(undo ? "Your settings are back" : `Settings back to the defaults${helpOpen() ? "" : ": Backspace again to undo"}`);
   }
+  let beforeStart = null, startUndoUntil = 0;  // a second R straight away goes back to where the first came from
   function goToStart() {
     if (!mod) return;
+    if (beforeStart && performance.now() < startUndoUntil) {
+      const spot = beforeStart;
+      beforeStart = null;
+      if (travel(spot)) note("Back where you were");
+      return;
+    }
+    const s = status();
+    beforeStart = {east: s.east, north: s.north, yaw: s.yaw, pitch: s.pitch, mode: s.flying ? 2 : s.riding ? 1 : 0, height: s.height};
+    startUndoUntil = performance.now() + NOTE_MS;
     mod._otw_go_to_start();
     setFlying(false);
     setRiding(false);
-    note("Back at the start");
+    note(`Back at the start${helpOpen() || touching() ? "" : ": R again to go back"}`);
   }
 
   const clockMinutes = () => Math.floor(((sunTime / 60 - 360) % 1440 + 1440) % 1440);  // Mountain Daylight Time
@@ -296,6 +306,8 @@
     $("timeValue").textContent = clockTime();
     $("sensitivityValue").textContent = settings.sensitivity.toFixed(2);
     atEnds("sensitivityDown", "sensitivityUp", settings.sensitivity, SENSITIVITY);
+    $("statusValue").textContent = settings.status ? "On" : "Off";
+    $("statusValue").setAttribute("aria-pressed", String(settings.status));
     $("detailsValue").textContent = settings.details ? "On" : "Off";
     $("detailsValue").setAttribute("aria-pressed", String(settings.details));
     $("resetBtn").textContent = performance.now() < undoUntil ? "Undo reset" : "Reset to defaults";
@@ -398,7 +410,7 @@
       button.textContent = name;
       button.addEventListener("click", () => {
         if (travel({east: parseFloat(east), north: parseFloat(north)})) setHelp(false);
-        else note("That place is not on the map");
+        else say("That place is not on the map");  // the panel is open, and would hide a note
       });
       $("placeList").append(button);
     }
@@ -427,7 +439,8 @@
     showPlace(s);
     const speed = s.pace;
     const heading = COMPASS[Math.floor(s.yaw / 45 + 0.5) & 7];
-    const lines = [`${riding ? "riding" : flying ? "flying" : s.hurrying ? "running" : "on foot"}  ${formatSpeed(speed)} m/s`, `street  ${s.street || "-"}`];
+    const mode = s.arriving ? "arriving…" : riding ? "riding" : flying ? "flying" : s.hurrying ? "running" : "on foot";
+    const lines = [`${mode}  ${formatSpeed(speed)} m/s`, `street  ${s.street || "-"}`];
     if (!touching()) {
       lines.push(`facing  ${heading}`);
       if (settings.details) {
@@ -632,13 +645,15 @@
   function setMapBig(on) {
     document.body.classList.toggle("map-open", on);
     mapView.setAttribute("aria-label", on ? "Large map. Tap a spot to go there" : "Map of where you are. Opens the large map");
+    $("mapBtn").textContent = on ? "Close map" : "Map";  // the one button left above the large map is the way out
+    $("mapBtn").setAttribute("aria-label", on ? "Close map" : "Map");
     mapOpened = performance.now();
     if (on) {
       held.clear();
       lift.up = lift.down = false;
       lookId = null;
       if (locked()) document.exitPointerLock();  // a map to click needs a cursor
-      note(touching() ? "Tap a spot to go there" : "Click a spot to go there. Esc closes this");
+      note(touching() ? "Tap a spot to go there. Close map goes back" : "Click a spot to go there. Esc closes this");
     } else {
       canvas.focus();
       grabMouse();
@@ -690,6 +705,7 @@
   function wireInput() {
     window.addEventListener("keydown", (e) => {
       if (e.ctrlKey || e.metaKey || e.altKey) return;  // the browser's own shortcuts: Ctrl+F is find, not take off
+      if (e.target.tagName === "INPUT" && e.code !== "Escape") return;  // keys in the link box edit it: Backspace must not reset
       if (mapBig()) {  // the large map takes the keys, so nothing moves behind it
         if (!e.repeat && (e.code === "Escape" || e.code === "KeyM")) setMapBig(false);
         return;
@@ -739,8 +755,10 @@
       }
       if (e.code === "Minus") changeView(-1);
       if (e.code === "Equal") changeView(1);
-      if (!e.repeat && e.code === "BracketLeft") shiftSun(-0.5);
-      if (!e.repeat && e.code === "BracketRight") shiftSun(0.5);
+      if (!e.repeat && (e.code === "BracketLeft" || e.code === "BracketRight")) {
+        shiftSun(e.code === "BracketLeft" ? -0.5 : 0.5);
+        note(`Time of day ${clockTime()}`);  // the clock is in the status box only with Technical details on
+      }
       held.add(e.code);
       if (e.code.startsWith("Arrow") || e.code === "Space") e.preventDefault();
     });
@@ -824,6 +842,7 @@
     stepper("view", changeView, 1);
     stepper("time", shiftSun, 0.5);
     stepper("sensitivity", changeSensitivity, 1);
+    $("statusValue").addEventListener("click", () => { settings.status = !settings.status; applySettings(); keepSettings(); });  // Tab, for a phone
     $("detailsValue").addEventListener("click", () => { settings.details = !settings.details; keepSettings(); });
     $("resetBtn").addEventListener("click", resetSettings);
     // Opening it near the foot of the panel would otherwise leave it out of sight on a short screen.
@@ -832,11 +851,12 @@
 
   /* ------------------------------------------------------- frames */
   function frame(t, now, dt) {
-    const ahead = move.ahead + keyed("KeyW", "KeyS"), right = move.right + keyed("KeyD", "KeyA");
-    const up = (lift.up ? 1 : 0) - (lift.down ? 1 : 0) +
-      (held.has("KeyE") || held.has("Space") ? 1 : 0) - (held.has("KeyQ") ? 1 : 0);
+    const go = helpOpen() ? 0 : 1;  // the panel is a pause: keys pressed in it and the stick behind it do not walk
+    const ahead = go * (move.ahead + keyed("KeyW", "KeyS")), right = go * (move.right + keyed("KeyD", "KeyA"));
+    const up = go * ((lift.up ? 1 : 0) - (lift.down ? 1 : 0) +
+      (held.has("KeyE") || held.has("Space") ? 1 : 0) - (held.has("KeyQ") ? 1 : 0));
     const run = move.run || held.has("ShiftLeft") || held.has("ShiftRight");
-    if (!flying && held.has("Space")) mod._otw_jump();
+    if (go && !flying && held.has("Space")) mod._otw_jump();
     dyaw += keyed("ArrowRight", "ArrowLeft") * KEY_DEG * dt;
     dpitch += keyed("ArrowUp", "ArrowDown") * KEY_DEG * 0.66 * dt;
     zoom += ((held.has("KeyZ") ? ZOOMED : 1) - zoom) * Math.min(1, dt * 12);

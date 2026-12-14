@@ -113,17 +113,17 @@ button opens. Zoom, field of view and screenshots need a keyboard.
 | Z | Hold to zoom in on something far away |
 | B | Get on or off the bike: W pedals, S brakes and backs up, A and D steer, Shift goes faster |
 | M | Browser only: show or hide the map, also with the Map button. Shift+M or a click on the map opens it large, where a click on a spot takes you there. |
-| R | Back to where you started |
+| R | Back to where you started. R again straight away goes back to where you were. |
 | `[` and `]` | Time of day. Street lamps and lit windows come on as the sun goes down, and the posts stand all day. |
 | P | Save a screenshot, as a download in a browser |
 | L | Browser only: share a link to where you are, with your view, mode and the time of day. The controls panel has a button for it. |
-| Tab | Hide the status panel |
+| Tab | Hide or show the status panel. In a browser, Settings has a row for it too, for phones. |
 | Backspace | Put every setting back to its default. Press it again straight away to undo. |
-| Esc | Free the mouse. A click takes it back. On the desktop, Esc again quits. |
+| Esc | Close the controls if they are open, otherwise free the mouse. A click takes it back. On the desktop, Esc again quits. |
 
 The desktop viewer remembers your settings between runs, in `old-town-walk/settings.txt` under your user configuration
-folder. To keep the view level on the bike, add a line `reduce_motion 1` there while the game is closed. The browser
-follows your system's reduced-motion setting instead.
+folder. To keep the view level on the bike, change its line `reduce_motion 0` to `reduce_motion 1` while the game is
+closed (the file appears after the first run). The browser follows your system's reduced-motion setting instead.
 `old-town-walk --help` lists the command-line options.
 
 ## Building it

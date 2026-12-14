@@ -243,7 +243,7 @@ int main(int argc, char** argv) {
         const float noteRows = static_cast<float>(std::count(note.begin(), note.end(), '\n'));
         if (noteLeft > 0 && !writeLines(centre - static_cast<float>(otw::widest(note)) * kGlyph / 2, static_cast<float>(h) - 56 - noteRows * kLineGap, note, yellow)) return false;
         if (!a.headless && !mouseHeld) {
-            const std::string freed = "Click to look around. Esc again quits.";
+            const std::string freed = helpOpen ? "Click to look around. Esc closes the help." : "Click to look around. Esc again quits.";
             if (!writeLines(centre - static_cast<float>(freed.size()) * kGlyph / 2, 8 * kLineGap + 34, freed, yellow)) return false;
         }
         if (helpOpen) {
@@ -435,6 +435,8 @@ int main(int argc, char** argv) {
     auto current = [&]() -> otw::Settings { return {flySpeed, walkSpeed, stream.viewRadius(), sensitivity, fov, hud, invertLook, bikeSpeed, reduceMotion}; };
     otw::Settings beforeReset;
     float undoLeft = 0;  // seconds a second Backspace still undoes the first
+    struct Spot { float x, z, yaw, pitch, eyeY; bool flying, riding; } beforeStart{};
+    float startUndoLeft = 0;  // and a second R the first
     bool held[256] = {};
     int shots = 0;
     auto last = Clock::now();
@@ -454,8 +456,10 @@ int main(int argc, char** argv) {
                     std::snprintf(text, sizeof text, "Mouse sensitivity %.2f", static_cast<double>(sensitivity));
                     say(text);
                 } else if (e.scancode == k9 || e.scancode == k0) {
+                    const float before = fov;
                     fov = otw::stepFov(fov, e.scancode == k0 ? 1 : -1);
-                    say("Field of view " + std::to_string(static_cast<int>(fov)));
+                    if (fov == before) say(e.scancode == k0 ? "That is the widest view" : "That is the narrowest view");
+                    else say("Field of view " + std::to_string(static_cast<int>(fov)));
                 } else if (e.scancode == kMinus) changeView(-1);
                 else if (e.scancode == kEquals) changeView(1);
                 if (e.repeat) break;
@@ -463,7 +467,8 @@ int main(int argc, char** argv) {
                     helpOpen = helpAtStart = false;  // it has done its job, and H brings it back
                 }
                 if (e.scancode == kEscape) {
-                    if (mouseHeld) holdMouse(false);
+                    if (helpOpen) helpOpen = helpAtStart = false;  // close what is on top first
+                    else if (mouseHeld) holdMouse(false);
                     else running = false;
                 } else if (e.scancode == kF) {
                     toggleFlight();
@@ -500,7 +505,21 @@ int main(int argc, char** argv) {
                     hud = use.panel;
                     stream.setLoadRadius(use.viewRadius);
                     say(undoing ? "Your settings are back" : "Settings back to the defaults: Backspace again to undo");
+                } else if (e.scancode == kR && startUndoLeft > 0) {
+                    startUndoLeft = 0;
+                    bike.dismount();
+                    walker.x = beforeStart.x;
+                    walker.z = beforeStart.z;
+                    walker.yawDeg = beforeStart.yaw;
+                    walker.pitchDeg = beforeStart.pitch;
+                    walker.eyeY = beforeStart.eyeY;
+                    walker.hop = walker.hopSpeed = 0;
+                    flying = beforeStart.flying;
+                    if (beforeStart.riding) bike.mount(walker);
+                    say("Back where you were");
                 } else if (e.scancode == kR) {
+                    beforeStart = {walker.x, walker.z, walker.yawDeg, walker.pitchDeg, walker.eyeY, flying, bike.riding};
+                    startUndoLeft = 3;
                     bike.dismount();
                     walker.x = startX;
                     walker.z = startZ;
@@ -509,10 +528,11 @@ int main(int argc, char** argv) {
                     flying = false;
                     walker.hop = walker.hopSpeed = 0;
                     walker.eyeY = stream.groundAt(startX, startZ) + otw::kEyeHeight;
-                    say("Back at the start");
+                    say("Back at the start: R again to go back");
                 } else if (e.scancode == kP) {
                     char name[64];
-                    std::snprintf(name, sizeof name, "old-town-walk-%03d.png", shots++);
+                    do std::snprintf(name, sizeof name, "old-town-walk-%03d.png", shots++);  // never over an earlier run's
+                    while (std::filesystem::exists(name));
                     if (check(strata_save_screenshot_png(engine, name), "screenshot")) say(std::string("Saved ") + name);
                 }
                 break;
@@ -537,6 +557,7 @@ int main(int argc, char** argv) {
         if (elapsed > 0) fps += (1.0f / elapsed - fps) * std::min(1.0f, elapsed * 2);  // about half a second of smoothing
         noteLeft -= dt;
         undoLeft -= dt;
+        startUndoLeft -= dt;
         zoom += ((held[kZ] ? 0.3f : 1.0f) - zoom) * std::min(1.0f, dt * 12);
         walker.look(((held[kRight] ? 1.0f : 0.0f) - (held[kLeft] ? 1.0f : 0.0f)) * 90.0f * dt,
                     ((held[kUp] ? 1.0f : 0.0f) - (held[kDown] ? 1.0f : 0.0f)) * 60.0f * dt);

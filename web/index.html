@@ -102,7 +102,7 @@
   .setting { display: grid; grid-template-columns: minmax(0, 1fr) 48px 68px 48px; gap: 6px; align-items: center; margin-bottom: 6px; }
   .setting button { padding: 0; font-size: 20px; touch-action: manipulation; }
   .setting button[aria-disabled="true"] { opacity: 0.45; }
-  #detailsValue { grid-column: 2 / 5; min-height: 44px; }
+  #detailsValue, #statusValue { grid-column: 2 / 5; min-height: 44px; }
   body.touch #detailsRow { display: none; }  /* the touch panel never shows them */
   .setting output { text-align: center; white-space: nowrap; font-variant-numeric: tabular-nums; }
   body.touch #sensitivityRow { display: none; }
@@ -177,8 +177,8 @@
       <dt>Z</dt><dd>Hold to zoom</dd>
       <dt>9 0</dt><dd>Narrower / wider field of view</dd>
       <dt>E or Space, Q</dt><dd>Climb / descend when flying</dd>
-      <dt>[ ]</dt><dd>Move the sun</dd>
-      <dt>R</dt><dd>Back to the start</dd>
+      <dt>[ ]</dt><dd>Earlier / later time of day</dd>
+      <dt>R</dt><dd>Back to the start, and again to go back</dd>
       <dt>P</dt><dd>Save a picture of the view</dd>
       <dt>L</dt><dd>Share a link to this spot</dd>
       <dt>, .</dt><dd>Mouse sensitivity</dd>
@@ -227,9 +227,13 @@
       <output id="sensitivityValue"></output>
       <button id="sensitivityUp" aria-label="More sensitive">+</button>
     </div>
+    <div class="setting" id="statusRow" role="group" aria-labelledby="statusName">
+      <span id="statusName">Status panel</span>
+      <button id="statusValue" aria-pressed="true" aria-labelledby="statusName">On</button>
+    </div>
     <div class="setting" id="detailsRow" role="group" aria-labelledby="detailsName">
       <span id="detailsName">Technical details</span>
-      <button id="detailsValue" aria-pressed="false">Off</button>
+      <button id="detailsValue" aria-pressed="false" aria-labelledby="detailsName">Off</button>
     </div>
     <button id="resetBtn">Reset to defaults</button>
   </details>

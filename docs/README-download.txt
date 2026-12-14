@@ -25,18 +25,19 @@ Controls
   E or Space       climb while flying
   Q or Ctrl        descend while flying
   [ and ]          time of day
-  R                back to the start
+  R                back to the start; R again straight away goes back to where you were
   P                save a screenshot
   Tab              hide the status panel
   Backspace        put every setting back to its default; press it again straight away to undo
   H                show or hide the controls
-  Esc              free the mouse (click to take it back); Esc again quits
+  Esc              close the controls if they are open, then free the mouse (click to take it
+                   back); Esc again quits
 
 It needs a graphics card with OpenGL 4.5, which most PCs from the last decade have.
 
 Your settings are kept between runs in %APPDATA%\old-town-walk\settings.txt (paste %APPDATA% into the File Explorer
-address bar to find it). To keep the view level on the bike, close the game and add a line reduce_motion 1 to that
-file. Delete the file to go back to the defaults.
+address bar to find it). To keep the view level on the bike, close the game and change the line reduce_motion 0 in
+that file to reduce_motion 1 (the file appears after the first run). Delete the file to go back to the defaults.
 
 See NOTICE.txt for the data licences. Map data is (c) OpenStreetMap contributors under the Open Database License.
 Elevation data and lidar are courtesy of the U.S. Geological Survey, 3D Elevation Program. Roof colours are sampled
