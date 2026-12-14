@@ -251,8 +251,10 @@
     keepSettings();
   }
   function changeSensitivity(notches) {
+    const before = settings.sensitivity;
     settings.sensitivity = clamp(settings.sensitivity * Math.pow(NOTCH, notches), SENSITIVITY);
-    note(`Mouse sensitivity ${settings.sensitivity.toFixed(2)}`);
+    if (settings.sensitivity === before) note(notches > 0 ? "That is the most sensitive" : "That is the least sensitive");
+    else note(`Mouse sensitivity ${settings.sensitivity.toFixed(2)}`);
     keepSettings();
   }
   function resetSettings() {  // a second go within the undo window puts everything back
