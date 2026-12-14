@@ -455,7 +455,7 @@
   }
 
   // The manifest's named places, as buttons in the panel. Coming to one, however you got there, shows its sentence.
-  const placeSentences = new Map();
+  const placeSentences = new Map(), landmarks = [];
   let arrivalsSeen = 0, placeWaiting = "";
   function listPlaces(manifest) {
     for (const line of manifest.split("\n")) {
@@ -463,6 +463,7 @@
       if (!found) continue;
       const [, east, north, name, sentence] = found;
       placeSentences.set(name, sentence);
+      landmarks.push({name, east: parseFloat(east), north: parseFloat(north), sentence});
       const button = document.createElement("button");
       button.textContent = name;
       button.addEventListener("click", () => {
@@ -472,6 +473,61 @@
       $("placeList").append(button);
     }
   }
+  // The guided walk: leads through the landmarks in the order the manifest lists them, with an arrow that points the way
+  // to the next one, its distance, and its sentence on arrival. The panel is a pause, so nothing here moves while it is open.
+  const GUIDE_ARRIVE_M = 20, GUIDE_DONE_MS = 8000;
+  let guide = null, guideDoneTimer = 0;
+  const metres = (m) => (m < 100 ? Math.round(m / 5) * 5 : Math.round(m / 10) * 10);
+  function startGuide() {
+    if (!shown || !landmarks.length) return;
+    guide = {index: 0, done: false};
+    document.body.classList.add("guiding");
+    $("guideBtn").textContent = "Stop the guided walk";
+    showGuide(status());
+    note(`Guided walk: ${landmarks.length} landmarks. Next: ${landmarks[0].name}`);
+  }
+  function stopGuide(text) {
+    guide = null;
+    clearTimeout(guideDoneTimer);
+    document.body.classList.remove("guiding");
+    $("guideBtn").textContent = "Walk the landmarks";
+    if (text) say(text);
+  }
+  function toggleGuide() { if (guide) stopGuide("Guided walk stopped"); else startGuide(); }
+  function skipLandmark() {
+    if (!guide || guide.done) return;
+    if (++guide.index >= landmarks.length) { finishGuide(); return; }
+    showGuide(status());
+    note(`Next: ${landmarks[guide.index].name}`);
+  }
+  function finishGuide() {
+    guide.done = true;
+    $("guideNext").textContent = "That was the last landmark";
+    $("guideWhere").textContent = "";
+    $("guideSkip").hidden = true;
+    $("guideStop").textContent = "Done";
+    guideDoneTimer = setTimeout(() => { if (guide && guide.done) stopGuide(); }, GUIDE_DONE_MS);
+  }
+  function showGuide(s) {
+    $("guideSkip").hidden = false;
+    $("guideStop").textContent = "Stop";
+    const target = landmarks[guide.index], dx = target.east - s.east, dy = target.north - s.north;
+    const turn = (((Math.atan2(dx, dy) * 180 / Math.PI - s.yaw) % 360) + 540) % 360 - 180;  // -180 to 180, right is positive
+    $("guideArrow").style.transform = `rotate(${turn.toFixed(0)}deg)`;
+    $("guideNext").textContent = `Next: ${target.name}, ${metres(Math.hypot(dx, dy))} m`;
+    $("guideWhere").textContent = Math.abs(turn) < 30 ? "straight ahead" : Math.abs(turn) > 150 ? "behind you" : turn > 0 ? "to your right" : "to your left";
+  }
+  function tickGuide(s) {
+    if (!guide || guide.done || helpOpen() || mapBig() || s.arriving) return;
+    const target = landmarks[guide.index];
+    if (Math.hypot(target.east - s.east, target.north - s.north) > GUIDE_ARRIVE_M && s.place !== target.name) { showGuide(s); return; }
+    note(`${target.name}: ${target.sentence}`, PLACE_NOTE_MS);
+    arrivalsSeen = s.arrivals;  // the place's own arrival message is this one
+    placeWaiting = "";
+    if (++guide.index >= landmarks.length) finishGuide();
+    else showGuide(s);
+  }
+
   function showPlace(s) {
     if (s.arrivals !== arrivalsSeen) {
       arrivalsSeen = s.arrivals;
@@ -494,6 +550,7 @@
     frames = 0; sinceStatus = 0;
     const s = status();
     showPlace(s);
+    tickGuide(s);
     const speed = s.pace;
     const heading = COMPASS[Math.floor(s.yaw / 45 + 0.5) & 7];
     const mode = s.arriving ? "arriving…" : riding ? "riding" : flying ? "flying" : s.hurrying ? "running" : "on foot";
@@ -793,6 +850,8 @@
         if (!settings.status) note("Panel hidden: Tab brings it back");
       }
       if (!e.repeat && e.code === "KeyH") setHelp(!helpOpen());
+      if (!e.repeat && e.code === "KeyG" && shown && !helpOpen()) toggleGuide();
+      if (!e.repeat && e.code === "KeyN" && guide && !helpOpen()) skipLandmark();
       if (e.code === "Escape" && helpOpen()) setHelp(false);
       if (!e.repeat && e.code === "KeyR") goToStart();
       if (e.code === "Comma") changeSensitivity(-1);
@@ -894,6 +953,9 @@
     window.addEventListener("pagehide", () => keepSpot(true));
     document.addEventListener("visibilitychange", () => { if (document.hidden) keepSpot(true); });
     $("homeBtn").addEventListener("click", () => { goToStart(); setHelp(false); });
+    $("guideBtn").addEventListener("click", () => { if (guide) stopGuide("Guided walk stopped"); else { setHelp(false); startGuide(); } });
+    $("guideSkip").addEventListener("click", skipLandmark);
+    $("guideStop").addEventListener("click", () => { stopGuide(guide && !guide.done ? "Guided walk stopped" : ""); canvas.focus(); });
     $("shareBtn").addEventListener("click", share);
     const stepper = (name, change, step) => {
       $(name + "Down").addEventListener("click", () => change(-step));
@@ -995,7 +1057,7 @@
     mod._free(text);
     if (!started) throw Object.assign(new Error("The map could not be read."), {code: "engine"});
     applySettings();
-    window.oldTownWalk = {status, kit, shiftSun, travel, get sunTime() { return sunTime; }};
+    window.oldTownWalk = {status, kit, shiftSun, travel, guide: {start: startGuide, stop: stopGuide, get on() { return guide; }}, get sunTime() { return sunTime; }};
     window.oldTownWalk.mapPoint = mapPoint;
     window.oldTownWalk.night = () => JSON.parse(mod.UTF8ToString(mod._otw_night()));
     window.oldTownWalk.setLamps = (on) => mod._otw_set_lamps(on ? 1 : 0);

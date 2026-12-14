@@ -106,6 +106,21 @@
   .setting button[aria-disabled="true"] { opacity: 0.45; }
   .presets { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; margin-bottom: 6px; }
   .presets button { padding: 0 4px; min-height: 44px; touch-action: manipulation; }
+  #guideBtn { width: 100%; margin-bottom: 8px; touch-action: manipulation; }
+  /* Over the controls on a desktop; on a phone clear of the stick and the buttons, above them upright and between them on its side. */
+  #guide { position: absolute; display: none; left: 50%; transform: translateX(-50%); width: min(92vw, 440px); z-index: 1;
+    bottom: max(36px, env(safe-area-inset-bottom)); background: var(--panel); border: 2px solid var(--line); border-radius: 14px; padding: 8px 10px; }
+  body.guiding #guide { display: block; }
+  #guide .where { display: flex; gap: 10px; align-items: center; }
+  #guideArrow { flex: none; }
+  #guideNext { font-weight: 700; }
+  #guideWhere { color: var(--dim); font-size: 13px; }
+  #guide .buttons { display: flex; gap: 8px; margin-top: 6px; }
+  #guide .buttons button { flex: 1; min-height: 44px; touch-action: manipulation; }
+  #guide button[hidden] { display: none; }
+  body.touch #guide { bottom: calc(max(28px, env(safe-area-inset-bottom)) + 148px); }
+  @media (orientation: landscape) and (max-height: 520px) { body.touch #guide { bottom: max(28px, env(safe-area-inset-bottom)); width: calc(100vw - 344px); max-width: 440px; } }
+  body.map-open #guide { display: none; }
   #detailsValue, #statusValue { grid-column: 2 / 5; min-height: 44px; }
   body.touch #detailsRow { display: none; }  /* the touch panel never shows them */
   .setting output { text-align: center; white-space: nowrap; font-variant-numeric: tabular-nums; }
@@ -157,6 +172,13 @@
   </div>
   <button id="jumpBtn" aria-label="Jump">Jump</button>
   <canvas id="map" role="button" aria-label="Map of where you are. Opens the large map"></canvas>
+  <div id="guide" role="group" aria-label="Guided walk">
+    <div class="where">
+      <svg id="guideArrow" width="36" height="36" viewBox="-18 -18 36 36" aria-hidden="true"><path d="M0 -15 L11 12 L0 6 L-11 12 Z" fill="#f2b84b" stroke="#101820" stroke-width="2" stroke-linejoin="round"/></svg>
+      <div><div id="guideNext"></div><div id="guideWhere"></div></div>
+    </div>
+    <div class="buttons"><button id="guideSkip">Skip</button><button id="guideStop">Stop</button></div>
+  </div>
   <div id="note" role="status"></div>
   <div id="credit">Map &copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors, ODbL. Elevation: USGS.</div>
 </div>
@@ -164,7 +186,7 @@
   <h1>Old Town Walk</h1>
   <button id="continueBtn" hidden>Continue where you left off</button>
   <p class="lead">Walk, ride a bike or fly around a 2 km square of Old Town Fort Collins, built from open map and elevation data.</p>
-  <p>Places, below, takes you to a landmark and tells a little of its history.</p>
+  <p>Places, below, takes you to a landmark and tells a little of its history, or leads you to each in turn.</p>
   <dl class="keys">
     <dt>W A S D</dt><dd>Walk. Shift goes faster</dd>
     <dt>Mouse, arrows</dt><dd>Look. Esc frees the mouse</dd>
@@ -187,6 +209,7 @@
       <dt>R</dt><dd>Back to the start, and again to go back</dd>
       <dt>P</dt><dd>Save a picture of the view</dd>
       <dt>L</dt><dd>Share a link to this spot</dd>
+      <dt>G, N</dt><dd>Walk the landmarks (G again to stop), skip to the next one (N)</dd>
       <dt>, .</dt><dd>Mouse sensitivity</dd>
       <dt>I</dt><dd>Invert the mouse</dd>
       <dt>Tab</dt><dd>Hide the status panel</dd>
@@ -205,6 +228,7 @@
   </dl>
   <details id="places" hidden>
     <summary>Places</summary>
+    <button id="guideBtn">Walk the landmarks</button>
     <div id="placeList"></div>
   </details>
   <details id="settings" hidden>
