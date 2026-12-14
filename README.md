@@ -118,7 +118,7 @@ button opens. Zoom, field of view and screenshots need a keyboard.
 | M | Show or hide the map in the corner (the desktop viewer remembers it), also with the Map button in a browser. Shift+M, or a click on the map, opens it large, where a click on a spot or a numbered landmark takes you there. Esc or M closes it. |
 | G | Desktop: list the landmarks. A number key (1 to 9, 0 for the tenth), a click or Enter takes you to one and tells a little of its history; the arrow keys choose, Esc or G closes. The large map numbers the landmarks the same way. In a browser, G opens the controls panel at its Places section, which does the same. |
 | R | Back to where you started. R again straight away goes back to where you were. |
-| 1, 2, 3, 4 | Desktop: jump to dawn, noon, dusk or night |
+| 1, 2, 3, 4 | Jump to dawn, noon, dusk or night, also with the buttons in a browser's controls panel. The clock times differ: the browser has the real midsummer sun (dusk at 20:15), the desktop a sun that rises at 06:00 and sets at 18:00 (dusk at 17:46), so dawn comes just after sunrise and dusk just before sunset in both. |
 | T | Start a guided walk through the landmarks in order. The panel says how far the next one is and which way, and its sentence shows on arriving. T again skips one, Shift+T stops. In a browser the Places section of the controls panel has a button for it too. |
 | `[` and `]` | Time of day. Street lamps and lit windows come on as the sun goes down, and the posts stand all day. |
 | P | Save a screenshot, as a download in a browser |
