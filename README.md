@@ -122,8 +122,8 @@ button opens. Zoom, field of view and screenshots need a keyboard.
 | Esc | Free the mouse. A click takes it back. On the desktop, Esc again quits. |
 
 The desktop viewer remembers your settings between runs, in `old-town-walk/settings.txt` under your user configuration
-folder. To keep the view level on the bike, add a line `reduce_motion 1` there while the game is closed. The browser
-follows your system's reduced-motion setting instead.
+folder. To keep the view level on the bike, change its line `reduce_motion 0` to `reduce_motion 1` while the game is
+closed (the file appears after the first run). The browser follows your system's reduced-motion setting instead.
 `old-town-walk --help` lists the command-line options.
 
 ## Building it
