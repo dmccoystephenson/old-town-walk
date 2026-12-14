@@ -1,0 +1,26 @@
+# Backspace sets the settings back to the defaults, and a second one soon after undoes it.
+0 key pageup
+0 key pageup
+0 expect walk_speed > 1.4
+0 key period
+0 expect sensitivity > 0.15
+0 key tab
+0 expect hud false
+10 key backspace
+10 expect status ~ Settings back to the defaults
+10 expect walk_speed 1.4
+10 expect sensitivity 0.15
+10 expect hud true
+10 expect settings_undo true
+20 key backspace
+20 expect status ~ Your settings are back
+20 expect walk_speed > 1.4
+20 expect sensitivity > 0.15
+20 expect hud false
+20 expect settings_undo false
+# After three seconds a second Backspace is a new reset, not an undo.
+30 key backspace
+30 expect walk_speed 1.4
+230 key backspace
+230 expect status ~ Settings back to the defaults
+230 expect walk_speed 1.4

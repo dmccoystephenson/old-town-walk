@@ -165,6 +165,10 @@ Headless, with `LIBGL_ALWAYS_SOFTWARE=1 GALLIUM_DRIVER=llvmpipe` where there is 
 ./build/app/old-town-walk --headless --radius 300 --pass-east -900 --bench 20
 ```
 
+Scripted input: `--script FILE --settings FILE` plays key presses and clicks into the real event loop with no window,
+checks `expect` lines and prints the final state as JSON; `ctest` runs `tests/script/*.script` this way
+([docs/scripted-input.md](docs/scripted-input.md)).
+
 ### The browser build
 
 The page in `web/` runs the same tiles and walker on Strata's WebGL 2 backend and web kit.
