@@ -451,10 +451,12 @@ int main(int argc, char** argv) {
                 if (e.scancode == kPageUp) changeSpeed(1);
                 else if (e.scancode == kPageDown) changeSpeed(-1);
                 else if (e.scancode == kComma || e.scancode == kPeriod) {
+                    const float before = sensitivity;
                     sensitivity = otw::stepSpeed(sensitivity, e.scancode == kPeriod ? 1 : -1, otw::kMinSensitivity, otw::kMaxSensitivity);
                     char text[40];
                     std::snprintf(text, sizeof text, "Mouse sensitivity %.2f", static_cast<double>(sensitivity));
-                    say(text);
+                    if (sensitivity == before) say(e.scancode == kPeriod ? "That is the most sensitive" : "That is the least sensitive");
+                    else say(text);
                 } else if (e.scancode == k9 || e.scancode == k0) {
                     const float before = fov;
                     fov = otw::stepFov(fov, e.scancode == k0 ? 1 : -1);
