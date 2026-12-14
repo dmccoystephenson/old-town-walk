@@ -92,7 +92,7 @@ the Newberry Library. All three are in the public domain in the United States; `
 
 ## Controls
 
-Press **H** to see these at any time. They work in the desktop viewer and in a browser with a keyboard.
+Press **H** to see these at any time (on the desktop, H again shows a second page, and a third press hides them). They work in the desktop viewer and in a browser with a keyboard.
 
 On a touch screen, use the on-screen stick and buttons, plus the Settings section of the controls panel, which the **?**
 button opens. Zoom, field of view and screenshots need a keyboard.
@@ -112,7 +112,7 @@ button opens. Zoom, field of view and screenshots need a keyboard.
 | I | Invert the mouse's up and down |
 | Z | Hold to zoom in on something far away |
 | B | Get on or off the bike: W pedals, S brakes and backs up, A and D steer, Shift goes faster |
-| M | Browser only: show or hide the map, also with the Map button. Shift+M or a click on the map opens it large, where a click on a spot takes you there. |
+| M | Show or hide the map in the corner (the desktop viewer remembers it), also with the Map button in a browser. Shift+M, or a click on the map, opens it large, where a click on a spot or a numbered landmark takes you there. Esc or M closes it. |
 | R | Back to where you started. R again straight away goes back to where you were. |
 | `[` and `]` | Time of day. Street lamps and lit windows come on as the sun goes down, and the posts stand all day. |
 | P | Save a screenshot, as a download in a browser |

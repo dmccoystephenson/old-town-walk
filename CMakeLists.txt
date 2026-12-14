@@ -101,4 +101,11 @@ add_test(NAME render_walk
 add_test(NAME render_continue
   COMMAND $<TARGET_FILE:old-town-walk> --headless --width 640 --height 360 --settings ${CMAKE_CURRENT_SOURCE_DIR}/tests/cpp/left-off.txt
           --tiles ${CMAKE_CURRENT_SOURCE_DIR}/build/tiles --screenshot ${CMAKE_CURRENT_BINARY_DIR}/continue.png)
-set_tests_properties(render_walk render_fly render_continue PROPERTIES ENVIRONMENT "LIBGL_ALWAYS_SOFTWARE=1;GALLIUM_DRIVER=llvmpipe")
+# The corner map over the view, and the large map.
+add_test(NAME render_map
+  COMMAND $<TARGET_FILE:old-town-walk> --headless --width 640 --height 360 --map --yaw 90
+          --tiles ${CMAKE_CURRENT_SOURCE_DIR}/build/tiles --screenshot ${CMAKE_CURRENT_BINARY_DIR}/map.png)
+add_test(NAME render_big_map
+  COMMAND $<TARGET_FILE:old-town-walk> --headless --width 640 --height 360 --big-map --yaw 90
+          --tiles ${CMAKE_CURRENT_SOURCE_DIR}/build/tiles --screenshot ${CMAKE_CURRENT_BINARY_DIR}/big-map.png)
+set_tests_properties(render_walk render_fly render_continue render_map render_big_map PROPERTIES ENVIRONMENT "LIBGL_ALWAYS_SOFTWARE=1;GALLIUM_DRIVER=llvmpipe")
