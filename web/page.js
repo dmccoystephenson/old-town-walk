@@ -296,6 +296,8 @@
     $("timeValue").textContent = clockTime();
     $("sensitivityValue").textContent = settings.sensitivity.toFixed(2);
     atEnds("sensitivityDown", "sensitivityUp", settings.sensitivity, SENSITIVITY);
+    $("statusValue").textContent = settings.status ? "On" : "Off";
+    $("statusValue").setAttribute("aria-pressed", String(settings.status));
     $("detailsValue").textContent = settings.details ? "On" : "Off";
     $("detailsValue").setAttribute("aria-pressed", String(settings.details));
     $("resetBtn").textContent = performance.now() < undoUntil ? "Undo reset" : "Reset to defaults";
@@ -830,6 +832,7 @@
     stepper("view", changeView, 1);
     stepper("time", shiftSun, 0.5);
     stepper("sensitivity", changeSensitivity, 1);
+    $("statusValue").addEventListener("click", () => { settings.status = !settings.status; applySettings(); keepSettings(); });  // Tab, for a phone
     $("detailsValue").addEventListener("click", () => { settings.details = !settings.details; keepSettings(); });
     $("resetBtn").addEventListener("click", resetSettings);
     // Opening it near the foot of the panel would otherwise leave it out of sight on a short screen.
