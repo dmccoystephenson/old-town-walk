@@ -398,7 +398,7 @@
       button.textContent = name;
       button.addEventListener("click", () => {
         if (travel({east: parseFloat(east), north: parseFloat(north)})) setHelp(false);
-        else note("That place is not on the map");
+        else say("That place is not on the map");  // the panel is open, and would hide a note
       });
       $("placeList").append(button);
     }
