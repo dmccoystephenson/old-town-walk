@@ -776,6 +776,8 @@ static void testScript() {
     CHECK(otw::expectHolds("3", {"!=", "4"}) && !otw::expectHolds("4", {"!=", "4"}));
     CHECK(otw::expectHolds("5", {">", "4"}) && otw::expectHolds("5", {"<", "6"}) && !otw::expectHolds("x", {"<", "6"}));
     CHECK(otw::expectHolds("100.4", {"near", "100", "0.5"}) && !otw::expectHolds("101", {"near", "100", "0.5"}));
+}
+
 // A walk's tiles are read on a worker thread: Pending until the file is read, then handed over once. A blocking
 // ask reads on the spot, and a tile that cannot be read says why instead of staying Pending forever.
 static void testTileReader() {
