@@ -108,4 +108,7 @@ add_test(NAME render_map
 add_test(NAME render_big_map
   COMMAND $<TARGET_FILE:old-town-walk> --headless --width 640 --height 360 --big-map --yaw 90
           --tiles ${CMAKE_CURRENT_SOURCE_DIR}/build/tiles --screenshot ${CMAKE_CURRENT_BINARY_DIR}/big-map.png)
-set_tests_properties(render_walk render_fly render_continue render_map render_big_map PROPERTIES ENVIRONMENT "LIBGL_ALWAYS_SOFTWARE=1;GALLIUM_DRIVER=llvmpipe")
+add_test(NAME render_places
+  COMMAND $<TARGET_FILE:old-town-walk> --headless --width 640 --height 480 --places --yaw 90
+          --tiles ${CMAKE_CURRENT_SOURCE_DIR}/build/tiles --screenshot ${CMAKE_CURRENT_BINARY_DIR}/places.png)
+set_tests_properties(render_walk render_fly render_continue render_map render_big_map render_places PROPERTIES ENVIRONMENT "LIBGL_ALWAYS_SOFTWARE=1;GALLIUM_DRIVER=llvmpipe")

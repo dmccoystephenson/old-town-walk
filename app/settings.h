@@ -54,6 +54,7 @@ constexpr const char* kHelpText =
 constexpr const char* kHelpMore =
     "M          map on / off\n"
     "Shift+M    big map: click to go\n"
+    "G          list the landmarks\n"
     "\n"
     "H          hide this help\n"
     "Esc        hide help, free mouse";
