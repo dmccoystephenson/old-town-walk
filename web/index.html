@@ -104,6 +104,8 @@
   .setting { display: grid; grid-template-columns: minmax(0, 1fr) 48px 68px 48px; gap: 6px; align-items: center; margin-bottom: 6px; }
   .setting button { padding: 0; font-size: 20px; touch-action: manipulation; }
   .setting button[aria-disabled="true"] { opacity: 0.45; }
+  .presets { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; margin-bottom: 6px; }
+  .presets button { padding: 0 4px; min-height: 44px; touch-action: manipulation; }
   #detailsValue, #statusValue { grid-column: 2 / 5; min-height: 44px; }
   body.touch #detailsRow { display: none; }  /* the touch panel never shows them */
   .setting output { text-align: center; white-space: nowrap; font-variant-numeric: tabular-nums; }
@@ -181,6 +183,7 @@
       <dt>9 0</dt><dd>Narrower / wider field of view</dd>
       <dt>E or Space, Q</dt><dd>Climb / descend when flying</dd>
       <dt>[ ]</dt><dd>Earlier / later time of day</dd>
+      <dt>1 2 3 4</dt><dd>Dawn, noon, dusk, night</dd>
       <dt>R</dt><dd>Back to the start, and again to go back</dd>
       <dt>P</dt><dd>Save a picture of the view</dd>
       <dt>L</dt><dd>Share a link to this spot</dd>
@@ -223,6 +226,12 @@
       <button id="timeDown" aria-label="Earlier">&minus;</button>
       <output id="timeValue"></output>
       <button id="timeUp" aria-label="Later">+</button>
+    </div>
+    <div class="presets" id="timePresets" role="group" aria-label="Time of day presets">
+      <button data-time="0" aria-label="Dawn" title="Dawn (1)">Dawn</button>
+      <button data-time="1" aria-label="Noon" title="Noon (2)">Noon</button>
+      <button data-time="2" aria-label="Dusk" title="Dusk (3)">Dusk</button>
+      <button data-time="3" aria-label="Night" title="Night (4)">Night</button>
     </div>
     <div class="setting" id="sensitivityRow" role="group" aria-labelledby="sensitivityName">
       <span id="sensitivityName">Mouse sensitivity</span>
