@@ -310,6 +310,10 @@ const SOLID = { east: 493580, north: 4492960 };  // inside a building, from the 
     check(await shows('#speedValue') !== walking, `the speed stepper changes the speed (${await shows('#speedValue')})`);
     check(await shows('#viewValue') !== reach, `the view stepper changes the view (${await shows('#viewValue')})`);
     check(await shows('#timeValue') !== hour, `the time stepper moves the sun (${await shows('#timeValue')})`);
+    await fingerTap('#timePresets button:nth-child(3)');
+    check(await shows('#timeValue') === '20:15' && (await shows('#shareSaid')).includes('Dusk'), 'the Dusk button sets dusk, and says so in the panel');
+    await fingerTap('#timePresets button:nth-child(2)');
+    check(await shows('#timeValue') === '12:00', 'the Noon button brings daylight back');
     const changed = await shows('#viewValue');
     await fingerTap('#resetBtn');
     check(await shows('#resetBtn') === 'Undo reset' && await shows('#viewValue') === reach, 'Reset goes to the defaults and offers to undo');
@@ -493,6 +497,15 @@ const SOLID = { east: 493580, north: 4492960 };  // inside a building, from the 
     const hour = await shows('#timeValue');
     await page.keyboard.press('BracketRight');
     check(await shows('#timeValue') !== hour, '] shows in the panel');
+    // Presets: keys 1 to 4 with the panel open answer in the panel; its buttons do the same.
+    await page.keyboard.press('Digit1');
+    check(await shows('#timeValue') === '05:45' && (await shows('#shareSaid')).includes('Dawn'), '1 sets dawn, and the panel says so');
+    await page.keyboard.press('Digit4');
+    check(await shows('#timeValue') === '23:00', '4 sets night');
+    await page.locator('#timePresets button', { hasText: 'Dusk' }).click();
+    check(await shows('#timeValue') === '20:15', 'the Dusk button sets dusk');
+    await page.locator('#timePresets button', { hasText: 'Noon' }).click();
+    check(await shows('#timeValue') === '12:00', 'the Noon button sets noon, which the rest of the run needs for daylight');
     await page.keyboard.press('BracketLeft');
     await sleep(1000);
     const steady = await status();

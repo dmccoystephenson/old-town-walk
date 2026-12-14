@@ -219,6 +219,14 @@
     }
   }
 
+  // Four times of day for the walk's midsummer date, in Mountain Daylight Time. The names and the keys 1 to 4 are the desktop app's.
+  const TIMES = [{name: "Dawn", minutes: 5 * 60 + 45}, {name: "Noon", minutes: 12 * 60}, {name: "Dusk", minutes: 20 * 60 + 15}, {name: "Night", minutes: 23 * 60}];
+  function setTimeOfDay(index) {
+    const {name, minutes} = TIMES[index];
+    shiftSun((minutes - clockMinutes()) / 60);
+    say(`${name}, ${clockTime()}`);  // in the panel when it is open, which would hide a message
+  }
+
   function shiftSun(hours) {
     sunTime += hours * 3600;
     if (kit) kit.setSun(sunTime, PLACE.lat, PLACE.lon);
@@ -804,6 +812,7 @@
       }
       if (e.code === "Minus") changeView(-1);
       if (e.code === "Equal") changeView(1);
+      if (!e.repeat && /^Digit[1-4]$/.test(e.code)) setTimeOfDay(Number(e.code.slice(5)) - 1);
       if (!e.repeat && (e.code === "BracketLeft" || e.code === "BracketRight")) {
         shiftSun(e.code === "BracketLeft" ? -0.5 : 0.5);
         note(`Time of day ${clockTime()}`);  // the clock is in the status box only with Technical details on
@@ -893,6 +902,7 @@
     stepper("speed", changeSpeed, 1);
     stepper("view", changeView, 1);
     stepper("time", shiftSun, 0.5);
+    for (const button of document.querySelectorAll("#timePresets button")) button.addEventListener("click", () => setTimeOfDay(Number(button.dataset.time)));
     stepper("sensitivity", changeSensitivity, 1);
     $("statusValue").addEventListener("click", () => { settings.status = !settings.status; applySettings(); keepSettings(); });  // Tab, for a phone
     $("detailsValue").addEventListener("click", () => { settings.details = !settings.details; keepSettings(); });
