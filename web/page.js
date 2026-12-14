@@ -201,6 +201,7 @@
     $("shareBtn").hidden = false;
     $("settings").hidden = false;
     $("places").hidden = $("placeList").childElementCount === 0;
+    $("streets").hidden = !land;
   }
   const helpOpen = () => $("help").classList.contains("on");
   function setHelp(on) {
@@ -596,6 +597,56 @@
     }, "image/png");
   }
 
+  /* ------------------------------------------------------- street search */
+  // Street names and where they run come from the manifest the page has already read, so nothing more is downloaded. Names
+  // only: there are no addresses in the data. Each typed word has to begin a word of the name, so "mountain" finds both
+  // Mountain Avenues and "college ave" the one street.
+  const STREET_RESULTS = 6;
+  const words = (text) => text.toLowerCase().split(/[^a-z0-9]+/).filter(Boolean);
+  const onTheMap = (east, north) => land.have.has(String([Math.floor(east / land.size), Math.floor(north / land.size)]));
+  function findStreets(query) {
+    const typed = words(query);
+    if (!land || !typed.length) return [];
+    const there = new Set(land.roads.flatMap((road, r) => { for (let i = 0; i + 1 < road.length; i += 2) if (onTheMap(road[i], road[i + 1])) return [land.roadStreets[r]]; return []; }));
+    return [...land.names].filter(([id, name]) => there.has(id) && typed.every((t) => words(name).some((w) => w.startsWith(t))))
+      .sort((a, b) => a[1].localeCompare(b[1])).slice(0, STREET_RESULTS).map(([id, name]) => ({id, name}));
+  }
+  // The point on the street nearest to where the player is, facing along it.
+  function streetSpot(id) {
+    const s = status();
+    let best = null;
+    land.roads.forEach((road, r) => {
+      if (land.roadStreets[r] !== id) return;
+      for (let i = 0; i + 1 < road.length; i += 2) {
+        if (!onTheMap(road[i], road[i + 1])) continue;
+        const d = Math.hypot(road[i] - s.east, road[i + 1] - s.north);
+        if (best && d >= best.d) continue;
+        const j = i + 3 < road.length ? i + 2 : i - 2;  // the next point, or the last point's neighbour
+        const [x, y] = j > i ? [road[j] - road[i], road[j + 1] - road[i + 1]] : [road[i] - road[j], road[i + 1] - road[j + 1]];
+        best = {d, east: road[i], north: road[i + 1], yaw: ((Math.atan2(x, y) * 180 / Math.PI) % 360 + 360) % 360};
+      }
+    });
+    return best;
+  }
+  function goToStreet(street) {
+    const spot = streetSpot(street.id);
+    if (spot && travel({east: spot.east, north: spot.north, yaw: spot.yaw})) { setHelp(false); note(`Going to ${street.name}`); }
+    else say(`${street.name} is not on the map`);
+  }
+  function showStreetResults() {
+    const found = findStreets($("streetSearch").value), list = $("streetResults");
+    list.replaceChildren(...found.map((street) => {
+      const button = document.createElement("button");
+      button.textContent = street.name;
+      button.addEventListener("click", () => goToStreet(street));
+      return button;
+    }));
+    const typed = $("streetSearch").value.trim();
+    $("streetSaid").textContent = typed && !found.length ? "No street on the map has that name" : "";
+    if (found.length) list.lastElementChild.scrollIntoView({block: "nearest"});  // the results are below the box, and a phone's keyboard hides the foot of the panel
+    return found;
+  }
+
   /* ------------------------------------------------------- the map */
   // North is always up: only the arrow turns. The roads are drawn once for each size the map takes, to a canvas of
   // their own, and after that the only work is copying them back under the arrow, and only when the arrow has moved.
@@ -605,14 +656,14 @@
 
   // The same lines of the manifest app/tile.cpp reads. The roads run on past the tiles, so they are clipped to them when drawn.
   function readLand(text) {
-    const tiles = [], names = new Map(), roads = [], crossings = new Map();
+    const tiles = [], names = new Map(), roads = [], roadStreets = [], crossings = new Map();
     let size = 0;
     for (const line of text.split("\n")) {
       const [word, ...rest] = line.trim().split(/\s+/);
       if (word === "tile_size") size = Number(rest[0]);
       else if (word === "tile") tiles.push([Number(rest[0]), Number(rest[1])]);
       else if (word === "street") names.set(rest[0], rest.slice(1).join(" "));
-      else if (word === "road") roads.push(rest.slice(1).map(Number));
+      else if (word === "road") { roads.push(rest.slice(1).map(Number)); roadStreets.push(rest[0]); }
       else if (word === "sign") {
         for (const id of rest.slice(2, 4)) {
           if (!crossings.has(id)) crossings.set(id, []);
@@ -622,7 +673,7 @@
     }
     if (!size || !tiles.length) return null;
     const across = tiles.map(([ix]) => ix), up = tiles.map(([, iy]) => iy);
-    return {size, tiles, names, roads, crossings, have: new Set(tiles.map(String)),
+    return {size, tiles, names, roads, roadStreets, crossings, have: new Set(tiles.map(String)),
       west: Math.min(...across) * size, east: (Math.max(...across) + 1) * size,
       south: Math.min(...up) * size, north: (Math.max(...up) + 1) * size};
   }
@@ -953,6 +1004,12 @@
     window.addEventListener("pagehide", () => keepSpot(true));
     document.addEventListener("visibilitychange", () => { if (document.hidden) keepSpot(true); });
     $("homeBtn").addEventListener("click", () => { goToStart(); setHelp(false); });
+    $("streetSearch").addEventListener("input", showStreetResults);
+    $("streetSearch").addEventListener("keydown", (e) => {
+      if (e.code !== "Enter" && e.code !== "NumpadEnter") return;
+      const [first] = showStreetResults();
+      if (first) goToStreet(first);
+    });
     $("guideBtn").addEventListener("click", () => { if (guide) stopGuide("Guided walk stopped"); else { setHelp(false); startGuide(); } });
     $("guideSkip").addEventListener("click", skipLandmark);
     $("guideStop").addEventListener("click", () => { stopGuide(guide && !guide.done ? "Guided walk stopped" : ""); canvas.focus(); });
@@ -970,7 +1027,7 @@
     $("detailsValue").addEventListener("click", () => { settings.details = !settings.details; keepSettings(); });
     $("resetBtn").addEventListener("click", resetSettings);
     // Opening it near the foot of the panel would otherwise leave it out of sight on a short screen.
-    for (const panel of [$("places"), $("settings")]) panel.addEventListener("toggle", () => { if (panel.open) panel.scrollIntoView({block: "nearest"}); });
+    for (const panel of [$("places"), $("streets"), $("settings")]) panel.addEventListener("toggle", () => { if (panel.open) panel.scrollIntoView({block: "nearest"}); });
   }
 
   /* ------------------------------------------------------- frames */
@@ -1038,6 +1095,7 @@
     const manifest = await answer.text();
     land = readLand(manifest);
     listPlaces(manifest);
+    $("streets").hidden = !land;
     $("places").hidden = $("placeList").childElementCount === 0;  // on the welcome too: a landmark is a good first stop
     kit = StrataKit.create({
       module: mod, canvas, idleOrbit: false, dprCap: coarse ? 1.5 : 2,

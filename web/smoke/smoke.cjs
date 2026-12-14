@@ -882,6 +882,43 @@ const SOLID = { east: 493580, north: 4492960 };  // inside a building, from the 
   await walker.evaluate(() => document.exitPointerLock());
   await walker.locator('#guideStop').click();
   check(!(await walker.locator('#guide').isVisible()), 'the Stop button ends it');
+  // How far a spot is from the nearest stretch of road whose street name matches, from the manifest's road lines.
+  const streetNames = new Map([...manifest.matchAll(/^street (\S+) (.+)$/gm)].map((m) => [m[1], m[2]]));
+  const roadLines = [...manifest.matchAll(/^road (\S+) (.+)$/gm)].map((m) => ({ name: streetNames.get(m[1]) || '', pts: m[2].trim().split(/\s+/).map(Number) }));
+  const metresFrom = (spot, pattern) => Math.min(...roadLines.filter((r) => pattern.test(r.name)).flatMap(({ pts }) => {
+    const out = [];
+    for (let i = 0; i + 3 < pts.length; i += 2) {
+      const [ax, ay, bx, by] = [pts[i], pts[i + 1], pts[i + 2], pts[i + 3]], dx = bx - ax, dy = by - ay;
+      const t = Math.max(0, Math.min(1, ((spot.east - ax) * dx + (spot.north - ay) * dy) / (dx * dx + dy * dy || 1)));
+      out.push(Math.hypot(spot.east - (ax + t * dx), spot.north - (ay + t * dy)));
+    }
+    return out;
+  }));
+  // Street search: names only, from the manifest. Typing must not trigger the keys (M is the map), and Enter takes the first match.
+  await walker.keyboard.press('KeyH');
+  await walker.locator('#streets summary').click();
+  const searchBox = walker.locator('#streetSearch');
+  check((await searchBox.boundingBox()).height >= 44, 'the street search box is big enough to tap');
+  await searchBox.fill('');
+  await searchBox.pressSequentially('mountain');
+  const found = await walker.locator('#streetResults button').allTextContents();
+  check(found.length >= 2 && found.every((n) => /Mountain/.test(n)), `typing finds streets by name (${found.join(', ')})`);
+  check(!(await walker.evaluate(() => document.body.classList.contains('map-open'))), 'typing an M in the box does not open the map');
+  const heights = await walker.locator('#streetResults button').evaluateAll((bs) => bs.map((b) => b.getBoundingClientRect().height));
+  check(heights.every((h) => h >= 44), 'the results are big enough to tap');
+  await walker.locator('#streetResults button').first().click();
+  check(!(await walker.locator('#help').isVisible()), 'choosing a street closes the panel');
+  await walker.waitForFunction(() => window.oldTownWalk.status().arriving === 0, null, { timeout: 120000 });
+  const onStreet = await walker.evaluate(() => window.oldTownWalk.status());
+  check(metresFrom(onStreet, /Mountain/) < 15, `and goes there (${metresFrom(onStreet, /Mountain/).toFixed(1)} m from it, on ${onStreet.street})`);
+  await walker.keyboard.press('KeyH');
+  await searchBox.fill('zzzz');
+  check((await walker.locator('#streetSaid').textContent()).includes('No street') && (await walker.locator('#streetResults button').count()) === 0, 'a name that is not on the map says so');
+  await searchBox.fill('college ave');
+  await searchBox.press('Enter');
+  check(!(await walker.locator('#help').isVisible()), 'Enter takes the first match');
+  await walker.waitForFunction(() => window.oldTownWalk.status().arriving === 0, null, { timeout: 120000 });
+  check(metresFrom(await walker.evaluate(() => window.oldTownWalk.status()), /College/) < 15, 'and goes there');
   await walker.close();
   const atTheStart = await returning({ e: Math.floor(first.east), n: Math.floor(first.north), y: 225, p: 0, h: 2, m: 0 });
   check(!(await atTheStart.locator('#continueBtn').isVisible()) && !(await atTheStart.locator('#help').isVisible()), 'a last spot at the usual start offers nothing');
