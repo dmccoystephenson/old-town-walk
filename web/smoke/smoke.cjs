@@ -91,7 +91,14 @@ const check = (ok, what) => {
   if (!ok) throw new Error('FAILED: ' + what);
   console.log('ok: ' + what);
 };
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+// No waiting on the clock: a software renderer's frame takes seconds here and milliseconds on a real GPU, so every
+// step waits on what the page shows (its status, its text, its frame count) with a limit generous enough for the
+// slowest machine; a stuck step fails at the limit instead of passing or failing by luck.
+const SLOW = 300000;
+const framesOn = async (tab, n = 2) => {  // n more frames drawn: what a key or touch needs to be seen by the walk
+  const start = await tab.evaluate(() => window.oldTownWalk.kit.stats().frames);
+  await tab.waitForFunction(([from, more]) => window.oldTownWalk.kit.stats().frames >= from + more, [start, n], { timeout: SLOW });
+};
 const SOLID = { east: 493580, north: 4492960 };  // inside a building, from the pinned map
 
 (async () => {
@@ -100,6 +107,7 @@ const SOLID = { east: 493580, north: 4492960 };  // inside a building, from the 
   });
   const context = await browser.newContext(
     phone ? { ...devices['iPhone 13'], hasTouch: true } : { viewport: { width: 1280, height: 720 } });
+  context.setDefaultTimeout(SLOW);  // clicks wait for a frame or two to settle: seconds, not milliseconds, in software
   const page = await context.newPage();
   const errors = [], requests = [];
   page.on('pageerror', (e) => errors.push(String(e)));
@@ -121,8 +129,34 @@ const SOLID = { east: 493580, north: 4492960 };  // inside a building, from the 
       if (kind === 'webgl2' && made) gl = made;
       return made;
     };
+    // Two clocks the page keeps for itself are slower than a person on a machine that draws a frame in seconds:
+    // the four seconds that a message or the offer to undo a reset lasts. Messages are logged as they appear, so that
+    // a check sees one that has come and gone between two looks, and the page's clock can be held still for the length
+    // of a step that has to finish inside such a window (its own timers wait with it, then run in the page's time).
+    const rawTimeout = window.setTimeout.bind(window), realNow = performance.now.bind(performance);
+    let heldAt = null, skew = 0;
+    const waiting = [];
+    performance.now = () => (heldAt === null ? realNow() - skew : heldAt);
+    window.setTimeout = (fn, ms, ...rest) => {
+      if (heldAt === null) return rawTimeout(fn, ms, ...rest);
+      waiting.push([fn, ms, rest]);
+      return 0;
+    };
+    window.__holdClock = (on) => {
+      if (on && heldAt === null) heldAt = realNow() - skew;
+      if (!on && heldAt !== null) {
+        skew = realNow() - heldAt;
+        heldAt = null;
+        for (const [fn, ms, rest] of waiting.splice(0)) rawTimeout(fn, ms, ...rest);
+      }
+    };
+    window.__notes = [];
+    new MutationObserver(() => {
+      const n = document.getElementById('note');
+      if (n && n.style.display === 'block' && n.textContent && window.__notes[window.__notes.length - 1] !== n.textContent) window.__notes.push(n.textContent);
+    }).observe(document, { subtree: true, childList: true, characterData: true, attributes: true });
     const raf = window.requestAnimationFrame.bind(window);
-    window.requestAnimationFrame = (draw) => setTimeout(() => raf((now) => {
+    window.requestAnimationFrame = (draw) => rawTimeout(() => raf((now) => {
       draw(now);
       if (gl) gl.finish();
       if (window.takeFrame) {
@@ -131,17 +165,19 @@ const SOLID = { east: 493580, north: 4492960 };  // inside a building, from the 
       }
     }), 100);
   });
-  await page.goto(url);
+  await page.goto(url, { waitUntil: 'domcontentloaded' });  // then the walk's own ready flag, not the load event, which a busy machine delays
   const status = () => page.evaluate(() => window.oldTownWalk.status());
+  const frames = (n) => framesOn(page, n);
+  const until = (test, arg, timeout = SLOW) => page.waitForFunction(test, arg, { timeout });
   const shoot = async (file) => {
     const png = await page.evaluate(() => new Promise((done) => { window.takeFrame = done; }));
     fs.writeFileSync(file, Buffer.from(png.split(',')[1], 'base64'));
   };
-  await page.waitForFunction(() => window.oldTownWalk && window.oldTownWalk.status().ready === 1, null, { timeout: 180000 });
+  await page.waitForFunction(() => window.oldTownWalk && window.oldTownWalk.status().ready === 1, null, { timeout: SLOW });
   const first = await status();
   check(first.yaw === 225, 'the walk begins facing down Old Town Square');
   console.log('ready', JSON.stringify(first));
-  await page.waitForFunction(() => window.oldTownWalk.status().street !== '', null, { timeout: 30000 });
+  await page.waitForFunction(() => window.oldTownWalk.status().street !== '', null, { timeout: SLOW });
   const named = await status();
   check(named.street.length > 0, `the status names the street (${named.street})`);
   check(named.signs > 0, `street signs stand nearby (${named.signs})`);
@@ -149,18 +185,26 @@ const SOLID = { east: 493580, north: 4492960 };  // inside a building, from the 
   check(requests.every((r) => r.startsWith(new URL(url).origin) || r.startsWith('data:') || r.startsWith('blob:')), 'nothing is fetched from another site');
   await page.waitForFunction(() => document.querySelector('.sk-loader') === null ||
     getComputedStyle(document.querySelector('.sk-loader')).display === 'none' ||
-    getComputedStyle(document.querySelector('.sk-loader')).opacity === '0', null, { timeout: 30000 });
+    getComputedStyle(document.querySelector('.sk-loader')).opacity === '0', null, { timeout: SLOW });
 
   const help = page.locator('#help');
   check(await help.isVisible(), 'the controls show without a keyboard');
   check(!(await page.locator('#settings').isVisible()), 'the welcome leaves Settings out of the way');
   await page.locator('#start').click();
   check(!(await help.isVisible()), 'Start closes them');
-  const noted = (text) => page.waitForFunction((t) => {
-    const n = document.getElementById('note');
-    return n.style.display === 'block' && n.textContent.includes(t);
-  }, text, { timeout: 30000 });
-  await sleep(1500);
+  let notesSeen = 0;  // the message log is read in order, so that two messages that follow each other are both found
+  const noted = async (text) => {
+    const found = await page.waitForFunction(([t, from]) => {
+      const at = window.__notes.findIndex((n, i) => i >= from && n.includes(t));
+      return at < 0 ? false : at;
+    }, [text, notesSeen], { timeout: SLOW });
+    notesSeen = (await found.jsonValue()) + 1;
+  };
+  const holdClock = async (steps) => {  // a step that has to finish inside a four-second window, whatever the frame rate
+    await page.evaluate(() => window.__holdClock(true));
+    try { return await steps(); } finally { await page.evaluate(() => window.__holdClock(false)); }
+  };
+  await frames(3);
   const groundShot = path.join(outDir, 'ground.png');
   await shoot(groundShot);
   check(colours(groundShot) > 40, 'the street is drawn');
@@ -174,7 +218,7 @@ const SOLID = { east: 493580, north: 4492960 };  // inside a building, from the 
     const c = document.getElementById('map'), s = window.oldTownWalk.status(), p = window.oldTownWalk.mapPoint(s.east, s.north), k = c.width / c.clientWidth;
     const [r, g, b, a] = c.getContext('2d').getImageData(Math.round(p.x * k), Math.round(p.y * k), 1, 1).data;
     return r > 230 && g > 170 && g < 200 && b < 90 && a > 250;
-  }, null, { timeout: 90000 });
+  }, null, { timeout: SLOW });
   check(true, 'the map is drawn with its arrow');
   // Every box that matters, on foot and in the air, pairwise: the map against all of them and the controls against each other.
   const overlaps = () => page.evaluate(() => {
@@ -211,7 +255,7 @@ const SOLID = { east: 493580, north: 4492960 };  // inside a building, from the 
     tapAt = async (x, y) => {
       await touch('touchStart', [{ x, y, id: 6 }]);
       await touch('touchEnd', []);
-      await sleep(250);
+      await frames(2);
     };
     // The map stays clear of everything on the phones it has to fit, upright and on its side.
     const profile = page.viewportSize();
@@ -241,9 +285,8 @@ const SOLID = { east: 493580, north: 4492960 };  // inside a building, from the 
     await touch('touchStart', [{ x: c.x, y: c.y - 40, id: 1 }, { x: 300, y: 300, id: 2 }]);
     for (let i = 1; i <= 6; i++) {
       await touch('touchMove', [{ x: c.x, y: c.y - 40, id: 1 }, { x: 300 - i * 6, y: 300, id: 2 }]);
-      await sleep(120);
     }
-    await sleep(2500);
+    await until(([x, z, yaw]) => { const s = window.oldTownWalk.status(); return Math.hypot(s.x - x, s.z - z) > 0.5 && Math.abs(s.yaw - yaw) > 3; }, [before.x, before.z, before.yaw]);
     await touch('touchEnd', []);
     const after = await status();
     check(Math.hypot(after.x - before.x, after.z - before.z) > 0.5, `the stick walks (${Math.hypot(after.x - before.x, after.z - before.z).toFixed(1)} m)`);
@@ -253,12 +296,12 @@ const SOLID = { east: 493580, north: 4492960 };  // inside a building, from the 
       const p = await middle(sel);
       await touch('touchStart', [{ x: p.x, y: p.y, id: 3 }]);
       await touch('touchEnd', []);
-      await sleep(250);
+      await frames(2);
     };
     const leap = await middle('#jumpBtn');
     await touch('touchStart', [{ x: leap.x, y: leap.y, id: 5 }]);
     await touch('touchEnd', []);
-    await page.waitForFunction(() => window.oldTownWalk.status().height > 2, null, { timeout: 30000 });
+    await page.waitForFunction(() => window.oldTownWalk.status().height > 2, null, { timeout: SLOW });
     check(true, 'the Jump button jumps');
     await tap('#bikeBtn');
     await noted('push the stick');
@@ -275,12 +318,12 @@ const SOLID = { east: 493580, north: 4492960 };  // inside a building, from the 
       check(b && b.width >= 44 && b.height >= 44 && b.x >= 0 && b.x + b.width <= 390, `${sel} is on screen and big enough`);
     }
     await page.locator('#fasterBtn').click();
-    await page.waitForFunction(() => document.getElementById('status').textContent.includes('31 m/s'), null, { timeout: 30000 });
+    await page.waitForFunction(() => document.getElementById('status').textContent.includes('31 m/s'), null, { timeout: SLOW });
     check(true, 'the + button flies faster');
     const low = await status();
     const up = await middle('#upBtn');
     await touch('touchStart', [{ x: up.x, y: up.y, id: 4 }]);
-    await sleep(2500);
+    await until((y) => window.oldTownWalk.status().y > y + 5, low.y);
     await touch('touchEnd', []);
     const high = await status();
     check(high.y > low.y + 5, `the climb button climbs (${(high.y - low.y).toFixed(1)} m)`);
@@ -324,10 +367,12 @@ const SOLID = { east: 493580, north: 4492960 };  // inside a building, from the 
     await fingerTap('#timePresets button:nth-child(2)');
     check(await shows('#timeValue') === '12:00', 'the Noon button brings daylight back');
     const changed = await shows('#viewValue');
-    await fingerTap('#resetBtn');
-    check(await shows('#resetBtn') === 'Undo reset' && await shows('#viewValue') === reach, 'Reset goes to the defaults and offers to undo');
-    await fingerTap('#resetBtn');
-    check(await shows('#viewValue') === changed, 'tapping again undoes it');
+    await holdClock(async () => {
+      await fingerTap('#resetBtn');
+      check(await shows('#resetBtn') === 'Undo reset' && await shows('#viewValue') === reach, 'Reset goes to the defaults and offers to undo');
+      await fingerTap('#resetBtn');
+      check(await shows('#viewValue') === changed, 'tapping again undoes it');
+    });
     await page.locator('#homeBtn').click();
     await noted('Back at the start');
     check(!(await help.isVisible()), 'and it closes them');
@@ -337,7 +382,7 @@ const SOLID = { east: 493580, north: 4492960 };  // inside a building, from the 
     await page.waitForFunction(({ x, z }) => {
       const s = window.oldTownWalk.status();
       return Math.hypot(s.x - x, s.z - z) > 0.6;
-    }, { x: before.x, z: before.z }, { timeout: 60000 });
+    }, { x: before.x, z: before.z }, { timeout: SLOW });
     await page.keyboard.up('KeyW');
     const walked = await status();
     const dist = Math.hypot(walked.x - before.x, walked.z - before.z);
@@ -353,17 +398,17 @@ const SOLID = { east: 493580, north: 4492960 };  // inside a building, from the 
     check(await mapShown() && await savedMap() === true, 'and M brings it back');
     await page.keyboard.press('Shift+KeyM');
     check(await onBody('map-open'), 'Shift+M opens the large map');
-    await page.waitForFunction(() => document.pointerLockElement === null, null, { timeout: 10000 });
+    await page.waitForFunction(() => document.pointerLockElement === null, null, { timeout: SLOW });
     check(true, 'the large map frees the mouse');
     await page.keyboard.press('KeyM');
     check(!(await onBody('map-open')) && await mapShown(), 'M closes it and the small map stays');
-    await page.waitForFunction(() => document.pointerLockElement === document.getElementById('view'), null, { timeout: 10000 });
+    await page.waitForFunction(() => document.pointerLockElement === document.getElementById('view'), null, { timeout: SLOW });
     check(true, 'and the mouse goes back');
     await page.evaluate(() => {
       const view = document.getElementById('view');
       for (let i = 0; i < 6; i++) view.dispatchEvent(new PointerEvent('pointermove', { movementX: 40, movementY: 0, bubbles: true }));
     });
-    await page.waitForFunction((yaw) => window.oldTownWalk.status().yaw !== yaw, before.yaw, { timeout: 30000 });
+    await page.waitForFunction((yaw) => window.oldTownWalk.status().yaw !== yaw, before.yaw, { timeout: SLOW });
     const lockedLook = await status();
     check(Math.abs(lockedLook.yaw - before.yaw) > 5, `a locked mouse looks (${(lockedLook.yaw - before.yaw).toFixed(1)} degrees)`);
     await page.evaluate(() => {
@@ -371,46 +416,46 @@ const SOLID = { east: 493580, north: 4492960 };  // inside a building, from the 
       view.requestPointerLock = () => {};
       document.exitPointerLock();
     });
-    await sleep(500);
+    await frames(2);
     await page.mouse.move(640, 360);
     await page.mouse.down();
     await page.mouse.move(760, 360, { steps: 8 });
     await page.mouse.up();
-    await sleep(800);
+    await until((yaw) => window.oldTownWalk.status().yaw !== yaw, lockedLook.yaw);
     const turned = await status();
     check(turned.yaw !== lockedLook.yaw, 'dragging the mouse looks');
     check(Math.abs(turned.pitch) < 25, `a sideways move stays level (pitch ${turned.pitch})`);
     await page.keyboard.press('KeyF');
-    await sleep(300);
+    await until(() => window.oldTownWalk.status().flying === 1);
     check((await status()).flying === 1, 'F takes off');
     const low = await status();
     await page.keyboard.down('KeyE');
-    await sleep(2500);
+    await until((y) => window.oldTownWalk.status().y > y + 5, low.y);
     await page.keyboard.up('KeyE');
     const high = await status();
     check(high.y > low.y + 5, `E climbs (${(high.y - low.y).toFixed(1)} m)`);
     await page.keyboard.down('ArrowDown');
-    await sleep(1500);
+    await until(() => window.oldTownWalk.status().pitch < -5);
     await page.keyboard.up('ArrowDown');
-    await sleep(600);
+    await frames(2);
     const tilted = await status();
     check(tilted.pitch < -5 && tilted.pitch > -85, `the arrow keys tilt the view (pitch ${tilted.pitch})`);
     const air = path.join(outDir, 'air.png');
     await shoot(air);
     check(colours(air) > 25, 'the view from the air is drawn');
     await page.keyboard.press('KeyF');
-    await sleep(300);
+    await until(() => window.oldTownWalk.status().flying === 0);
     check((await status()).flying === 0, 'F lands');
     // The bike goes where its wheels point: it builds up speed, turns in an arc and keeps rolling.
     await page.keyboard.press('KeyB');
-    await page.waitForFunction(() => window.oldTownWalk.status().riding === 1, null, { timeout: 5000 });
+    await page.waitForFunction(() => window.oldTownWalk.status().riding === 1, null, { timeout: SLOW });
     check(true, 'B gets on the bike');
     await page.keyboard.down('KeyW');
-    await page.waitForFunction(() => window.oldTownWalk.status().speed > 1, null, { timeout: 60000 });
+    await page.waitForFunction(() => window.oldTownWalk.status().speed > 1, null, { timeout: SLOW });
     check(true, 'W pedals');
     const straight = await status();
     await page.keyboard.down('KeyD');
-    await page.waitForFunction((yaw) => Math.abs(window.oldTownWalk.status().yaw - yaw) > 5, straight.yaw, { timeout: 60000 });
+    await page.waitForFunction((yaw) => Math.abs(window.oldTownWalk.status().yaw - yaw) > 5, straight.yaw, { timeout: SLOW });
     await page.keyboard.up('KeyD');
     await page.keyboard.up('KeyW');
     await shoot(path.join(outDir, 'bike.png'));
@@ -419,16 +464,16 @@ const SOLID = { east: 493580, north: 4492960 };  // inside a building, from the 
     const roll = () => new DOMMatrix(getComputedStyle(document.getElementById('view')).transform).b;
     await page.keyboard.down('KeyW');
     await page.keyboard.down('KeyD');
-    await page.waitForFunction(`(${roll})() !== 0`, null, { timeout: 60000 });
+    await page.waitForFunction(`(${roll})() !== 0`, null, { timeout: SLOW });
     check(true, 'the bike leans the canvas');
     await page.emulateMedia({ reducedMotion: 'reduce' });
-    await page.waitForFunction(() => getComputedStyle(document.getElementById('view')).transform === 'none', null, { timeout: 30000 });
+    await page.waitForFunction(() => getComputedStyle(document.getElementById('view')).transform === 'none', null, { timeout: SLOW });
     const level = await status();
-    await page.waitForFunction((yaw) => Math.abs(window.oldTownWalk.status().yaw - yaw) > 5, level.yaw, { timeout: 60000 });
+    await page.waitForFunction((yaw) => Math.abs(window.oldTownWalk.status().yaw - yaw) > 5, level.yaw, { timeout: SLOW });
     check((await status()).riding === 1, 'the bike still steers with reduced motion');
     check(await page.evaluate(() => getComputedStyle(document.getElementById('view')).transform === 'none'), 'reduced motion keeps the canvas level through a turn');
     await page.emulateMedia({ reducedMotion: 'no-preference' });
-    await page.waitForFunction(`(${roll})() !== 0`, null, { timeout: 30000 });
+    await page.waitForFunction(`(${roll})() !== 0`, null, { timeout: SLOW });
     check(true, 'the lean comes back with the preference');
     await page.keyboard.up('KeyD');
     await page.keyboard.up('KeyW');
@@ -437,13 +482,13 @@ const SOLID = { east: 493580, north: 4492960 };  // inside a building, from the 
     check(true, 'a speed change says the new top speed');
     await page.keyboard.press('PageDown');
     await page.keyboard.press('KeyB');
-    await page.waitForFunction(() => window.oldTownWalk.status().riding === 0, null, { timeout: 5000 });
+    await page.waitForFunction(() => window.oldTownWalk.status().riding === 0, null, { timeout: SLOW });
     check(true, 'B gets off the bike');
     // Speed and view, then a jump on the ground. Every one of these is a setting the player can see.
     const panel = () => page.locator('#status').textContent();
     await page.mouse.move(640, 360);
     await page.mouse.wheel(0, -100);
-    await page.waitForFunction(() => document.getElementById('status').textContent.includes('1.8 m/s'), null, { timeout: 30000 });
+    await page.waitForFunction(() => document.getElementById('status').textContent.includes('1.8 m/s'), null, { timeout: SLOW });
     check(true, 'the wheel sets the speed');
     await page.keyboard.press('Equal');
     await noted('View 800 m');
@@ -452,14 +497,16 @@ const SOLID = { east: 493580, north: 4492960 };  // inside a building, from the 
     await noted('Tab brings it back');
     await page.keyboard.press('Tab');
     check(true, 'hiding the panel says how to bring it back');
-    await page.keyboard.press('Backspace');
-    await noted('again to undo');
-    await page.keyboard.press('Backspace');
-    await noted('Your settings are back');
-    check(JSON.parse(await page.evaluate(() => localStorage.getItem('old-town-walk-settings'))).view === 800, 'a second Backspace undoes the first');
+    await holdClock(async () => {
+      await page.keyboard.press('Backspace');
+      await noted('again to undo');
+      await page.keyboard.press('Backspace');
+      await noted('Your settings are back');
+      check(JSON.parse(await page.evaluate(() => localStorage.getItem('old-town-walk-settings'))).view === 800, 'a second Backspace undoes the first');
+    });
     await page.keyboard.down('Shift');
     await page.keyboard.down('KeyW');
-    await page.waitForFunction(() => document.getElementById('status').textContent.includes('running'), null, { timeout: 30000 });
+    await page.waitForFunction(() => document.getElementById('status').textContent.includes('running'), null, { timeout: SLOW });
     await page.keyboard.up('KeyW');
     await page.keyboard.up('Shift');
     check(true, 'Shift shows on the status panel');
@@ -468,14 +515,14 @@ const SOLID = { east: 493580, north: 4492960 };  // inside a building, from the 
     await page.keyboard.up('Control');
     check((await status()).flying === 0, 'Ctrl+F is left to the browser');
     check(JSON.parse(await page.evaluate(() => localStorage.getItem('old-town-walk-settings') || '{}')).view > 0, 'settings are kept in the browser');
-    await page.waitForFunction(() => document.getElementById('status').textContent.includes('H help'), null, { timeout: 30000 });
+    await page.waitForFunction(() => document.getElementById('status').textContent.includes('H help'), null, { timeout: SLOW });
     const plain = await panel();
     check(!/fps|tiles|height|view|clock/.test(plain) && plain.includes('street') && plain.includes('facing'), 'the status panel is plain by default');
     await page.keyboard.press('KeyH');
     await page.locator('#settings').evaluate((d) => { d.open = true; });
     await page.locator('#detailsValue').click();
     await page.keyboard.press('Escape');
-    await page.waitForFunction(() => document.getElementById('status').textContent.includes('tiles'), null, { timeout: 30000 });
+    await page.waitForFunction(() => document.getElementById('status').textContent.includes('tiles'), null, { timeout: SLOW });
     check((await panel()).includes('fps'), 'Technical details adds the frame rate to the status panel');
     check(JSON.parse(await page.evaluate(() => localStorage.getItem('old-town-walk-settings'))).details === true, 'the choice is kept');
     await page.keyboard.press('KeyH');
@@ -483,7 +530,7 @@ const SOLID = { east: 493580, north: 4492960 };  // inside a building, from the 
     await page.locator('#settings').evaluate((d) => { d.open = false; });  // later checks open it themselves
     await page.keyboard.press('Escape');
     await page.keyboard.down('Space');
-    await page.waitForFunction(() => window.oldTownWalk.status().height > 2, null, { timeout: 30000 });
+    await page.waitForFunction(() => window.oldTownWalk.status().height > 2, null, { timeout: SLOW });
     await page.keyboard.up('Space');
     check(true, 'Space jumps');
     await page.keyboard.press('KeyH');
@@ -509,14 +556,26 @@ const SOLID = { east: 493580, north: 4492960 };  // inside a building, from the 
     // Presets: keys 1 to 4 with the panel open answer in the panel; its buttons do the same.
     await page.keyboard.press('Digit1');
     check(await shows('#timeValue') === '05:45' && (await shows('#shareSaid')).includes('Dawn'), '1 sets dawn, and the panel says so');
-    await page.keyboard.press('Digit4');
-    check(await shows('#timeValue') === '23:00', '4 sets night');
+    for (const [key, name, clock] of [['Digit2', 'Noon', '12:00'], ['Digit3', 'Dusk', '20:15'], ['Digit4', 'Night', '23:00']]) {
+      await page.keyboard.press(key);
+      check(await shows('#timeValue') === clock && (await shows('#shareSaid')).includes(name), `${key.slice(5)} sets ${name.toLowerCase()} (${clock}), and the panel says so`);
+    }
     await page.locator('#timePresets button', { hasText: 'Dusk' }).click();
     check(await shows('#timeValue') === '20:15', 'the Dusk button sets dusk');
     await page.locator('#timePresets button', { hasText: 'Noon' }).click();
     check(await shows('#timeValue') === '12:00', 'the Noon button sets noon, which the rest of the run needs for daylight');
+    // With the panel closed the same keys answer in the message line, and the sun follows.
+    await page.keyboard.press('Escape');
+    const sunBefore = await page.evaluate(() => window.oldTownWalk.sunTime);
+    await page.keyboard.press('Digit3');
+    await noted('Dusk, 20:15');
+    check(Math.abs((await page.evaluate(() => window.oldTownWalk.sunTime)) - sunBefore - 8.25 * 3600) < 60 , '3 with the panel closed sets dusk in the message line, and moves the sun by the hours between');
+    await page.keyboard.press('Digit2');
+    await noted('Noon, 12:00');
+    check(Math.abs((await page.evaluate(() => window.oldTownWalk.sunTime)) - sunBefore) < 60, '2 brings noon back');
+    await page.keyboard.press('KeyH');
     await page.keyboard.press('BracketLeft');
-    await sleep(1000);
+    await frames(2);
     const steady = await status();
     await page.locator('#viewUp').click();
     check(parseInt(await shows('#viewValue')) === reach + 200, 'a click steps the view');
@@ -525,30 +584,32 @@ const SOLID = { east: 493580, north: 4492960 };  // inside a building, from the 
     await page.keyboard.press('Space');
     check(parseInt(await shows('#viewValue')) === reach + 400, 'Space on a focused stepper steps it once');
     await page.keyboard.down('ArrowLeft');
-    await sleep(800);
+    await frames(3);
     await page.keyboard.up('ArrowLeft');
-    await sleep(400);
+    await frames(2);
     const still = await status();
     check(still.yaw === steady.yaw && Math.abs(still.height - steady.height) < 0.3, 'keys on a focused stepper neither turn the view nor jump');
     await page.keyboard.press('Tab');
     check(await page.evaluate(() => document.activeElement.id === 'resetBtn' || document.activeElement.id === 'timeDown'), 'Tab moves to the next control');
     check(!(await page.evaluate(() => document.body.classList.contains('no-status'))), 'and leaves the status panel alone');
-    await reset.focus();
-    await page.keyboard.down('Enter');
-    await page.keyboard.down('Enter');  // the rest come through as repeats
-    await page.keyboard.down('Enter');
-    await page.keyboard.up('Enter');
-    check(await shows('#resetBtn') === 'Undo reset', 'holding Enter on Reset presses it once');
-    await reset.click();
-    check(parseInt(await shows('#viewValue')) === reach + 400, 'clicking Undo reset brings the settings back');
-    await page.keyboard.press('Backspace');
-    check(await shows('#resetBtn') === 'Undo reset', 'Backspace and the button are the same reset');
-    await page.waitForFunction(() => document.getElementById('resetBtn').textContent === 'Reset to defaults', null, { timeout: 30000 });
+    await holdClock(async () => {
+      await reset.focus();
+      await page.keyboard.down('Enter');
+      await page.keyboard.down('Enter');  // the rest come through as repeats
+      await page.keyboard.down('Enter');
+      await page.keyboard.up('Enter');
+      check(await shows('#resetBtn') === 'Undo reset', 'holding Enter on Reset presses it once');
+      await reset.click();
+      check(parseInt(await shows('#viewValue')) === reach + 400, 'clicking Undo reset brings the settings back');
+      await page.keyboard.press('Backspace');
+      check(await shows('#resetBtn') === 'Undo reset', 'Backspace and the button are the same reset');
+    });
+    await page.waitForFunction(() => document.getElementById('resetBtn').textContent === 'Reset to defaults', null, { timeout: SLOW });
     check(true, 'the offer to undo goes away');
     await page.keyboard.press('Escape');
     check(await page.evaluate(() => document.activeElement === document.getElementById('view')), 'closing the panel gives the keys back to the map');
     await page.keyboard.press('KeyR');
-    await page.waitForFunction(() => document.getElementById('note').textContent.includes('start'), null, { timeout: 30000 });
+    await page.waitForFunction(() => document.getElementById('note').textContent.includes('start'), null, { timeout: SLOW });
     check(true, 'R goes back to the start');
     const home = await status();
     check(Math.hypot(home.x - first.x, home.z - first.z) < 0.5 && home.yaw === first.yaw, 'R returns to the spot the walk began');
@@ -564,42 +625,44 @@ const SOLID = { east: 493580, north: 4492960 };  // inside a building, from the 
       await page.mouse.down();
       await page.mouse.move(760, 360, { steps: 8 });
       await page.mouse.up();
-      await page.waitForFunction((f) => window.oldTownWalk.kit.stats().frames >= f, (await drawn()) + 2, { timeout: 30000 });
+      await page.waitForFunction((f) => window.oldTownWalk.kit.stats().frames >= f, (await drawn()) + 2, { timeout: SLOW });
       return Math.abs((((await status()).yaw - from + 540) % 360) - 180);
     };
     const wideTurn = await drag();
     const wideShot = path.join(outDir, 'wide.png'), zoomShot = path.join(outDir, 'zoomed.png');
     await shoot(wideShot);
     await page.keyboard.down('KeyZ');
-    await page.waitForFunction(() => window.oldTownWalk.status().fov < 21.5, null, { timeout: 30000 });
+    await page.waitForFunction(() => window.oldTownWalk.status().fov < 21.5, null, { timeout: SLOW });
     await shoot(zoomShot);
     const zoomTurn = await drag();
     await page.keyboard.up('KeyZ');
     check(changed(wideShot, zoomShot) > 0.2, 'holding Z closes in on the picture');
     check(zoomTurn > wideTurn * 0.2 && zoomTurn < wideTurn * 0.45, `zoomed, the mouse turns less (${zoomTurn.toFixed(1)} against ${wideTurn.toFixed(1)} degrees)`);
-    await page.waitForFunction(() => window.oldTownWalk.status().fov > 69.5, null, { timeout: 30000 });
+    await page.waitForFunction(() => window.oldTownWalk.status().fov > 69.5, null, { timeout: SLOW });
     check(true, 'letting go of Z goes back to the full view');
     await page.keyboard.press('Digit0');
     await noted('Field of view 75');
-    await page.waitForFunction(() => window.oldTownWalk.status().fov === 75, null, { timeout: 30000 });
+    await page.waitForFunction(() => window.oldTownWalk.status().fov === 75, null, { timeout: SLOW });
     check(true, '0 widens the view');
     check(JSON.parse(await page.evaluate(() => localStorage.getItem('old-town-walk-settings'))).fov === 75, 'the field of view is kept with the settings');
-    await page.keyboard.press('Backspace');
-    await noted('again to undo');
-    await page.waitForFunction(() => window.oldTownWalk.status().fov === 70, null, { timeout: 30000 });
-    await page.keyboard.press('Backspace');
-    await noted('Your settings are back');
-    await page.waitForFunction(() => window.oldTownWalk.status().fov === 75, null, { timeout: 30000 });
-    check(true, 'Backspace resets the field of view and a second one undoes it');
+    await holdClock(async () => {
+      await page.keyboard.press('Backspace');
+      await noted('again to undo');
+      await page.waitForFunction(() => window.oldTownWalk.status().fov === 70, null, { timeout: SLOW });
+      await page.keyboard.press('Backspace');
+      await noted('Your settings are back');
+      await page.waitForFunction(() => window.oldTownWalk.status().fov === 75, null, { timeout: SLOW });
+      check(true, 'Backspace resets the field of view and a second one undoes it');
+    });
     await page.keyboard.press('Digit9');
     await noted('Field of view 70');
     for (let i = 0; i < 7; i++) await page.keyboard.press('Digit9');  // six reach 40, and the seventh finds the end
     await noted('That is the narrowest view');
-    await page.waitForFunction(() => window.oldTownWalk.status().fov === 40, null, { timeout: 30000 });
+    await page.waitForFunction(() => window.oldTownWalk.status().fov === 40, null, { timeout: SLOW });
     check(true, '9 stops at the desktop\'s narrowest');
     for (let i = 0; i < 6; i++) await page.keyboard.press('Digit0');
     await noted('Field of view 70');
-    const [saved] = await Promise.all([page.waitForEvent('download', { timeout: 60000 }), page.keyboard.press('KeyP')]);
+    const [saved] = await Promise.all([page.waitForEvent('download', { timeout: SLOW }), page.keyboard.press('KeyP')]);
     check(saved.suggestedFilename() === 'old-town-walk-000.png', 'P saves a numbered PNG');
     await noted('Saved old-town-walk-000.png');
     const savedFile = path.join(outDir, 'saved.png');
@@ -613,7 +676,7 @@ const SOLID = { east: 493580, north: 4492960 };  // inside a building, from the 
   const here = await status();
   const went = await page.evaluate(([e, n]) => window.oldTownWalk.travel({east: e + 300, north: n - 200, yaw: 90}), [here.east, here.north]);
   check(went, 'travel goes to a spot on the map');
-  await page.waitForFunction(() => window.oldTownWalk.status().arriving === 0, null, { timeout: 120000 });
+  await page.waitForFunction(() => window.oldTownWalk.status().arriving === 0, null, { timeout: SLOW });
   const there = await status();
   check(Math.hypot(there.east - here.east - 300, there.north - here.north + 200) < 90 && there.yaw === 90, 'and sets the player down there');
   check(!(await page.evaluate(([e, n]) => window.oldTownWalk.travel({east: e + 90000, north: n}), [here.east, here.north])), 'travel refuses a spot off the map');
@@ -622,8 +685,11 @@ const SOLID = { east: 493580, north: 4492960 };  // inside a building, from the 
   const openMap = async () => {
     const b = await page.locator('#map').boundingBox();
     await tapAt(b.x + b.width / 2, b.y + b.height / 2);
-    await page.waitForFunction(() => document.body.classList.contains('map-open'), null, { timeout: 10000 });
-    await sleep(500);  // past the guard against a double tap
+    await page.waitForFunction(() => document.body.classList.contains('map-open'), null, { timeout: SLOW });
+    await frames(2);
+    // Past the guard against a double tap, which the page measures on its own clock: a quick machine draws two frames sooner.
+    const opened = await page.evaluate(() => performance.now());
+    await page.waitForFunction((t) => performance.now() - t > 500, opened, { timeout: SLOW });
   };
   await openMap();
   const fitted = await page.evaluate(() => {
@@ -633,7 +699,7 @@ const SOLID = { east: 493580, north: 4492960 };  // inside a building, from the 
   check(fitted.width === fitted.screen[0] && fitted.height === fitted.screen[1], 'the large map fills the screen');
   await page.keyboard.press('Escape');
   check(!(await onBody('map-open')), 'Esc closes the large map');
-  await sleep(600);
+  await frames(2);
   const unmoved = await status();
   check(Math.hypot(unmoved.east - there.east, unmoved.north - there.north) < 2 && unmoved.yaw === there.yaw, 'and nothing moved');
   await openMap();
@@ -646,18 +712,20 @@ const SOLID = { east: 493580, north: 4492960 };  // inside a building, from the 
   const goal = { east: there.east - 300, north: there.north + 200 };
   const spot = await page.evaluate(({ east, north }) => window.oldTownWalk.mapPoint(east, north), goal);
   await tapAt(spot.x, spot.y);
-  await page.waitForFunction(() => !document.body.classList.contains('map-open'), null, { timeout: 10000 });
-  await page.waitForFunction(() => window.oldTownWalk.status().arriving === 0, null, { timeout: 120000 });
+  await page.waitForFunction(() => !document.body.classList.contains('map-open'), null, { timeout: SLOW });
+  await page.waitForFunction(() => window.oldTownWalk.status().arriving === 0, null, { timeout: SLOW });
   const mapped = await status(), missed = Math.hypot(mapped.east - goal.east, mapped.north - goal.north);
   check(missed < 90 && mapped.yaw === there.yaw, `a tap on the large map goes there and closes it (${missed.toFixed(1)} m off)`);
   await page.locator('#mapBtn').click();
   check(await savedMap() === false, 'the map can be left off');
-  await page.keyboard.press('Backspace');
-  await noted('again to undo');
-  check(await mapShown(), 'and a reset brings it back');
-  await page.keyboard.press('Backspace');
-  await noted('Your settings are back');
-  check(!(await mapShown()), 'which a second Backspace undoes');
+  await holdClock(async () => {
+    await page.keyboard.press('Backspace');
+    await noted('again to undo');
+    check(await mapShown(), 'and a reset brings it back');
+    await page.keyboard.press('Backspace');
+    await noted('Your settings are back');
+    check(!(await mapShown()), 'which a second Backspace undoes');
+  });
   await page.locator('#mapBtn').click();
 
   // The Places list goes to a landmark, closes the panel, names the place and tells its history, once.
@@ -670,11 +738,11 @@ const SOLID = { east: 493580, north: 4492960 };  // inside a building, from the 
   const facing = (await status()).yaw;
   await placeButton.click();
   check(!(await page.locator('#help').evaluate((e) => e.classList.contains('on'))), 'choosing a place closes the panel');
-  await page.waitForFunction(() => window.oldTownWalk.status().place === 'Armstrong Hotel', null, { timeout: 120000 });
+  await page.waitForFunction(() => window.oldTownWalk.status().place === 'Armstrong Hotel', null, { timeout: SLOW });
   await noted('Armstrong Hotel: This three-story');
   const atPlace = await status();
   check(atPlace.arriving === 0 && atPlace.yaw === facing, 'the place is named, and the view stays where the player left it');
-  await sleep(2000);
+  await frames(3);
   check((await status()).arrivals === atPlace.arrivals, 'and it says so once');
   // Street lamps and lit windows: only the posts by day, and at night they light up what is otherwise black.
   const night = () => page.evaluate(() => window.oldTownWalk.night());
@@ -682,17 +750,17 @@ const SOLID = { east: 493580, north: 4492960 };  // inside a building, from the 
   check(noon.level === 0 && noon.posts > 0 && noon.points === 0 && noon.lights === 0, `lamp posts stand unlit by day (${JSON.stringify(noon)})`);
   check(noon.lamps > 300, `lamps stand along the streets (${noon.lamps})`);
   await page.evaluate(([e, n]) => window.oldTownWalk.travel({east: e, north: n, yaw: 90, pitch: -25, mode: 2, height: 95}), [there.east, there.north]);
-  await page.waitForFunction(() => window.oldTownWalk.status().arriving === 0, null, { timeout: 120000 });
+  await page.waitForFunction(() => window.oldTownWalk.status().arriving === 0, null, { timeout: SLOW });
   await page.evaluate(() => window.oldTownWalk.shiftSun(10));
-  await page.waitForFunction(() => window.oldTownWalk.night().level === 1, null, { timeout: 120000 });
-  await page.waitForFunction(() => window.oldTownWalk.night().points > 0, null, { timeout: 120000 });
+  await page.waitForFunction(() => window.oldTownWalk.night().level === 1, null, { timeout: SLOW });
+  await page.waitForFunction(() => window.oldTownWalk.night().points > 0, null, { timeout: SLOW });
   const dark = await night();
-  await sleep(2500);  // the textures and the lights have settled
+  await frames(4);  // the textures and the lights have settled
   const litShot = path.join(outDir, 'night-lamps.png'), unlitShot = path.join(outDir, 'night-no-lamps.png');
   await shoot(litShot);
   await page.evaluate(() => window.oldTownWalk.setLamps(false));
-  await page.waitForFunction(() => window.oldTownWalk.night().level === 0, null, { timeout: 120000 });
-  await sleep(1000);
+  await page.waitForFunction(() => window.oldTownWalk.night().level === 0, null, { timeout: SLOW });
+  await frames(3);
   await shoot(unlitShot);
   await page.evaluate(() => window.oldTownWalk.setLamps(true));
   await page.evaluate(() => window.oldTownWalk.shiftSun(-10));
@@ -702,19 +770,19 @@ const SOLID = { east: 493580, north: 4492960 };  // inside a building, from the 
   // Back to the start first: where a run ends depends on the machine's frame rate, and a wall or pavement filling the
   // frame has too few colours to tell a real picture from a flat one.
   await page.keyboard.press('KeyR');
-  await page.waitForFunction(() => Math.abs(window.oldTownWalk.status().pitch) < 1 && window.oldTownWalk.status().flying === 0, null, { timeout: 60000 });
-  await sleep(1000);
+  await page.waitForFunction(() => Math.abs(window.oldTownWalk.status().pitch) < 1 && window.oldTownWalk.status().flying === 0, null, { timeout: SLOW });
+  await frames(3);
 
   // A lost context is rebuilt, and the map comes back. It reloads what this spot needs, which is what it needed at the
   // start: the count now can be higher, with tiles left over from travelling that nothing asks for again.
   const held = first.tiles;
   check(await page.evaluate(() => window.oldTownWalk.kit.loseContext()), 'the context can be lost');
-  await page.waitForFunction(() => window.oldTownWalk.kit.lost === true, null, { timeout: 10000 });
+  await page.waitForFunction(() => window.oldTownWalk.kit.lost === true, null, { timeout: SLOW });
   await page.evaluate(() => window.oldTownWalk.kit.restoreContext());
   await page.waitForFunction((n) => window.oldTownWalk.kit.lost === false && window.oldTownWalk.status().tiles >= n,
-    held, { timeout: 120000 });
+    held, { timeout: SLOW });
   check(true, `a lost context comes back with ${held} tiles`);
-  await sleep(1000);
+  await frames(3);
   const backShot = path.join(outDir, 'restored.png');
   await shoot(backShot);
   check(colours(backShot) > 25, 'the frame after a restore is drawn');
@@ -722,7 +790,7 @@ const SOLID = { east: 493580, north: 4492960 };  // inside a building, from the 
   // Share from somewhere other than the start, which a link that did nothing would also land on. After the lost context,
   // since tiles loaded out here would still be in the count that check waits for.
   await page.evaluate(([e, n]) => window.oldTownWalk.travel({east: e + 300, north: n - 200, yaw: 90}), [first.east, first.north]);
-  await page.waitForFunction(() => window.oldTownWalk.status().arriving === 0, null, { timeout: 120000 });
+  await page.waitForFunction(() => window.oldTownWalk.status().arriving === 0, null, { timeout: SLOW });
   const sharedSpot = await status();
   // Stand-ins for the clipboard and the share sheet, so that a refusal can be tested too.
   await page.evaluate(() => {
@@ -734,7 +802,7 @@ const SOLID = { east: 493580, north: 4492960 };  // inside a building, from the 
     Object.defineProperty(navigator, 'clipboard', { value: { writeText: sender('refuseCopy', (text) => text) } });
     Object.defineProperty(navigator, 'share', { value: sender('refuseShare', (data) => data.url) });
   });
-  const said = (text) => page.waitForFunction((t) => document.getElementById('shareSaid').textContent.includes(t), text, { timeout: 30000 });
+  const said = (text) => page.waitForFunction((t) => document.getElementById('shareSaid').textContent.includes(t), text, { timeout: SLOW });
   const lastSent = () => page.evaluate(() => window.sent[window.sent.length - 1]);
   const answer = phone ? 'Link shared' : 'Link copied';
   const shareBtn = page.locator('#shareBtn'), shareField = page.locator('#shareLink');
@@ -750,7 +818,7 @@ const SOLID = { east: 493580, north: 4492960 };  // inside a building, from the 
   if (phone) {
     await page.evaluate(() => { window.refuseShare = 'AbortError'; window.sent = []; });
     await shareBtn.click();
-    await sleep(500);
+    await frames(2);
     check((await shows('#shareSaid')) === '' && (await page.evaluate(() => window.sent.length)) === 0, 'cancelling the share sheet does nothing more');
     await page.evaluate(() => { window.refuseShare = 'NotAllowedError'; });
     await shareBtn.click();
@@ -785,8 +853,8 @@ const SOLID = { east: 493580, north: 4492960 };  // inside a building, from the 
     tab.on('pageerror', (e) => problems.push(String(e)));
     tab.on('console', (m) => { if (m.type() === 'error') problems.push(m.text()); });
     if (newVisitor) await tab.addInitScript(() => localStorage.removeItem('old-town-walk-seen'));
-    await tab.goto(`${url}${url.includes('?') ? '&' : '?'}${query}`);
-    await tab.waitForFunction(() => window.oldTownWalk && window.oldTownWalk.status().ready === 1 && window.oldTownWalk.status().arriving === 0, null, { timeout: 180000 });
+    await tab.goto(`${url}${url.includes('?') ? '&' : '?'}${query}`, { waitUntil: 'domcontentloaded' });
+    await tab.waitForFunction(() => window.oldTownWalk && window.oldTownWalk.status().ready === 1 && window.oldTownWalk.status().arriving === 0, null, { timeout: SLOW });
     const walk = await tab.evaluate(() => ({...window.oldTownWalk.status(), sunTime: window.oldTownWalk.sunTime,
       clock: document.getElementById('timeValue').textContent, note: document.getElementById('note').textContent,
       said: document.getElementById('shareSaid').textContent, welcome: document.getElementById('help').classList.contains('on'),
@@ -822,20 +890,50 @@ const SOLID = { east: 493580, north: 4492960 };  // inside a building, from the 
       localStorage.setItem('old-town-walk-seen', '1');
       if (value) localStorage.setItem('old-town-walk-last', value); else localStorage.removeItem('old-town-walk-last');
     }, saved && JSON.stringify(saved));
-    await tab.goto(`${url}${url.includes('?') ? '&' : '?'}${query}`);
-    await tab.waitForFunction(() => window.oldTownWalk && window.oldTownWalk.status().ready === 1 && window.oldTownWalk.status().arriving === 0, null, { timeout: 180000 });
-    await sleep(500);
+    await tab.goto(`${url}${url.includes('?') ? '&' : '?'}${query}`, { waitUntil: 'domcontentloaded' });
+    await tab.waitForFunction(() => window.oldTownWalk && window.oldTownWalk.status().ready === 1 && window.oldTownWalk.status().arriving === 0, null, { timeout: SLOW });
+    await framesOn(tab, 2);
     check(problems.length === 0, 'returning visit: no page errors' + (problems.length ? ': ' + problems.join(' | ') : ''));
     return tab;
   };
+  const manifest = await (await fetch(new URL('tiles/manifest.txt', url).href)).text();
+  const landmarks = [...manifest.matchAll(/^place (\S+) (\S+) ([^|]+)\|(.*)$/gm)].map((m) => ({ east: +m[1], north: +m[2], name: m[3], sentence: m[4] }));
+  check(landmarks.length >= 8, `the manifest names ${landmarks.length} landmarks`);
+  // How far a spot is from the nearest stretch of road whose street name matches, from the manifest's road lines.
+  const streetNames = new Map([...manifest.matchAll(/^street (\S+) (.+)$/gm)].map((m) => [m[1], m[2]]));
+  const roadLines = [...manifest.matchAll(/^road (\S+) (.+)$/gm)].map((m) => ({ name: streetNames.get(m[1]) || '', pts: m[2].trim().split(/\s+/).map(Number) }));
+  const metresFrom = (spot, pattern) => Math.min(...roadLines.filter((r) => pattern.test(r.name)).flatMap(({ pts }) => {
+    const out = [];
+    for (let i = 0; i + 3 < pts.length; i += 2) {
+      const [ax, ay, bx, by] = [pts[i], pts[i + 1], pts[i + 2], pts[i + 3]], dx = bx - ax, dy = by - ay;
+      const t = Math.max(0, Math.min(1, ((spot.east - ax) * dx + (spot.north - ay) * dy) / (dx * dx + dy * dy || 1)));
+      out.push(Math.hypot(spot.east - (ax + t * dx), spot.north - (ay + t * dy)));
+    }
+    return out;
+  }));
+  // The street the page should name for a spot: the nearest named road within 40 m, as the Continue button says it.
+  const streetAt = (spot) => {
+    let best = '', nearest = 40;
+    for (const { name, pts } of roadLines) {
+      for (let i = 0; i + 3 < pts.length; i += 2) {
+        const [ax, ay, bx, by] = [pts[i], pts[i + 1], pts[i + 2], pts[i + 3]], dx = bx - ax, dy = by - ay;
+        const t = Math.max(0, Math.min(1, ((spot.e - ax) * dx + (spot.n - ay) * dy) / (dx * dx + dy * dy || 1)));
+        const d = Math.hypot(spot.e - (ax + t * dx), spot.n - (ay + t * dy));
+        if (d <= nearest && name) { nearest = d; best = name; }
+      }
+    }
+    return best;
+  };
+  const labelFor = (spot) => streetAt(spot) ? `Continue where you left off: ${streetAt(spot)}` : 'Continue where you left off';
   const lastSpot = { e: +linked.e, n: +linked.n, y: 90, p: 0, h: 2, m: 0 };
   const back = await returning(lastSpot);
   const carryOn = back.locator('#continueBtn');
   check(await back.locator('#help').isVisible() && await carryOn.isVisible(), 'a returning visit offers "Continue where you left off" in the welcome panel');
+  check((await carryOn.textContent()) === labelFor(lastSpot), `the Continue button names where that was (${await carryOn.textContent()})`);
   const carryBox = await carryOn.boundingBox();
   check(carryBox.height >= 44 && carryBox.x >= 0 && carryBox.x + carryBox.width <= back.viewportSize().width, 'the Continue button is big enough and inside the screen');
   await carryOn.click();
-  await back.waitForFunction(() => window.oldTownWalk.status().arriving === 0, null, { timeout: 120000 });
+  await back.waitForFunction(() => window.oldTownWalk.status().arriving === 0, null, { timeout: SLOW });
   const carried = await back.evaluate(() => window.oldTownWalk.status());
   check(Math.hypot(carried.east - lastSpot.e, carried.north - lastSpot.n) < 3 && carried.yaw === 90, 'Continue goes back to the spot, facing the same way');
   check(!(await back.locator('#help').isVisible()) && (await back.locator('#note').textContent()).includes('left off'), 'and closes the panel, saying so');
@@ -849,9 +947,23 @@ const SOLID = { east: 493580, north: 4492960 };  // inside a building, from the 
     await ignored.close();
   }
   // The guided walk, by keyboard and in the panel: leads to each landmark in turn, tells its sentence on arrival, skips and stops.
-  const manifest = await (await fetch(new URL('tiles/manifest.txt', url).href)).text();
-  const landmarks = [...manifest.matchAll(/^place (\S+) (\S+) ([^|]+)\|(.*)$/gm)].map((m) => ({ east: +m[1], north: +m[2], name: m[3], sentence: m[4] }));
-  check(landmarks.length >= 8, `the manifest names ${landmarks.length} landmarks`);
+  // Left off on a named street: the button says which, and Continue takes the player there.
+  // The middle of the stretch of Mountain Avenue nearest the start, so that the walk there is short.
+  const mountainBits = roadLines.filter((r) => /Mountain/.test(r.name)).flatMap(({ pts }) => {
+    const out = [];
+    for (let i = 0; i + 3 < pts.length; i += 2) out.push({ e: (pts[i] + pts[i + 2]) / 2, n: (pts[i + 1] + pts[i + 3]) / 2 });
+    return out;
+  }).filter((b) => Math.hypot(b.e - first.east, b.n - first.north) > 60).sort((p, q) => Math.hypot(p.e - first.east, p.n - first.north) - Math.hypot(q.e - first.east, q.n - first.north));
+  const onMountain = { e: Math.floor(mountainBits[0].e), n: Math.floor(mountainBits[0].n), y: 180, p: 0, h: 2, m: 0 };
+  const onStreetTab = await returning(onMountain);
+  const streetLabel = await onStreetTab.locator('#continueBtn').textContent();
+  check(/Mountain/.test(streetLabel) && streetLabel === labelFor(onMountain), `a spot on a street is offered by its name (${streetLabel})`);
+  await onStreetTab.locator('#continueBtn').click();
+  await onStreetTab.waitForFunction(() => document.getElementById('note').textContent.includes('left off') && window.oldTownWalk.status().arriving === 0, null, { timeout: SLOW });
+  const onMountainNow = await onStreetTab.evaluate(() => window.oldTownWalk.status());
+  check(Math.hypot(onMountainNow.east - onMountain.e, onMountainNow.north - onMountain.n) < 3, `Continue lands on the saved spot (${JSON.stringify([onMountainNow.east, onMountainNow.north, onMountainNow.yaw, onMountainNow.street])})`);
+  check(onMountainNow.street !== '', `and the status names the street there (${onMountainNow.street})`);
+  await onStreetTab.close();
   const walker = await returning(null);
   const hud = (sel) => walker.locator(sel).textContent();
   await walker.keyboard.press('KeyH');
@@ -868,7 +980,7 @@ const SOLID = { east: 493580, north: 4492960 };  // inside a building, from the 
   await walker.locator('#guideSkip').click();
   check((await hud('#guideNext')).startsWith(`Next: ${landmarks[2].name}, `), 'the Skip button does the same');
   await walker.evaluate((p) => window.oldTownWalk.travel({ east: p.east, north: p.north }), landmarks[2]);
-  await walker.waitForFunction((name) => window.oldTownWalk.status().arriving === 0 && document.getElementById('guideNext').textContent.startsWith('Next: ' + name), landmarks[3].name, { timeout: 120000 });
+  await walker.waitForFunction((name) => window.oldTownWalk.status().arriving === 0 && document.getElementById('guideNext').textContent.startsWith('Next: ' + name), landmarks[3].name, { timeout: SLOW });
   check((await hud('#note')).includes(landmarks[2].sentence.slice(0, 30)), 'arriving tells the landmark\'s sentence and moves on to the next');
   await walker.keyboard.press('KeyH');
   const before = (await hud('#guideNext'));
@@ -886,18 +998,6 @@ const SOLID = { east: 493580, north: 4492960 };  // inside a building, from the 
   check(await walker.locator('#help').isVisible() && await walker.locator('#placeList').isVisible(), 'G opens the panel at the Places list');
   await walker.keyboard.press('KeyG');
   check(!(await walker.locator('#help').isVisible()), 'and G again closes it');
-  // How far a spot is from the nearest stretch of road whose street name matches, from the manifest's road lines.
-  const streetNames = new Map([...manifest.matchAll(/^street (\S+) (.+)$/gm)].map((m) => [m[1], m[2]]));
-  const roadLines = [...manifest.matchAll(/^road (\S+) (.+)$/gm)].map((m) => ({ name: streetNames.get(m[1]) || '', pts: m[2].trim().split(/\s+/).map(Number) }));
-  const metresFrom = (spot, pattern) => Math.min(...roadLines.filter((r) => pattern.test(r.name)).flatMap(({ pts }) => {
-    const out = [];
-    for (let i = 0; i + 3 < pts.length; i += 2) {
-      const [ax, ay, bx, by] = [pts[i], pts[i + 1], pts[i + 2], pts[i + 3]], dx = bx - ax, dy = by - ay;
-      const t = Math.max(0, Math.min(1, ((spot.east - ax) * dx + (spot.north - ay) * dy) / (dx * dx + dy * dy || 1)));
-      out.push(Math.hypot(spot.east - (ax + t * dx), spot.north - (ay + t * dy)));
-    }
-    return out;
-  }));
   // Street search: names only, from the manifest. Typing must not trigger the keys (M is the map), and Enter takes the first match.
   await walker.keyboard.press('KeyH');
   await walker.locator('#streets summary').click();
@@ -912,7 +1012,7 @@ const SOLID = { east: 493580, north: 4492960 };  // inside a building, from the 
   check(heights.every((h) => h >= 44), 'the results are big enough to tap');
   await walker.locator('#streetResults button').first().click();
   check(!(await walker.locator('#help').isVisible()), 'choosing a street closes the panel');
-  await walker.waitForFunction(() => window.oldTownWalk.status().arriving === 0, null, { timeout: 120000 });
+  await walker.waitForFunction(() => window.oldTownWalk.status().arriving === 0, null, { timeout: SLOW });
   const onStreet = await walker.evaluate(() => window.oldTownWalk.status());
   check(metresFrom(onStreet, /Mountain/) < 15, `and goes there (${metresFrom(onStreet, /Mountain/).toFixed(1)} m from it, on ${onStreet.street})`);
   await walker.keyboard.press('KeyH');
@@ -921,7 +1021,7 @@ const SOLID = { east: 493580, north: 4492960 };  // inside a building, from the 
   await searchBox.fill('college ave');
   await searchBox.press('Enter');
   check(!(await walker.locator('#help').isVisible()), 'Enter takes the first match');
-  await walker.waitForFunction(() => window.oldTownWalk.status().arriving === 0, null, { timeout: 120000 });
+  await walker.waitForFunction(() => window.oldTownWalk.status().arriving === 0, null, { timeout: SLOW });
   check(metresFrom(await walker.evaluate(() => window.oldTownWalk.status()), /College/) < 15, 'and goes there');
   // Bookmarks: save the spot under a name, go back to it from elsewhere, delete it, and stop at the cap.
   const markSpot = await walker.evaluate(() => window.oldTownWalk.status());
@@ -935,13 +1035,13 @@ const SOLID = { east: 493580, north: 4492960 };  // inside a building, from the 
   const keptMarks = await walker.evaluate(() => JSON.parse(localStorage.getItem('old-town-walk-bookmarks')));
   check(keptMarks.length === 1 && keptMarks[0].name === 'Test corner' && keptMarks[0].e === Math.floor(markSpot.east) && keptMarks[0].n === Math.floor(markSpot.north), 'it is kept in the browser with where it is');
   await walker.evaluate(([e, n]) => window.oldTownWalk.travel({ east: e, north: n }), [landmarks[5].east, landmarks[5].north]);
-  await walker.waitForFunction(() => window.oldTownWalk.status().arriving === 0, null, { timeout: 120000 });
+  await walker.waitForFunction(() => window.oldTownWalk.status().arriving === 0, null, { timeout: SLOW });
   await walker.keyboard.press('KeyH');
   const markButtons = await walker.locator('#bookmarkList button').evaluateAll((bs) => bs.map((b) => b.getBoundingClientRect().height));
   check(markButtons.length === 2 && markButtons.every((h) => h >= 44), 'a bookmark and its delete button are big enough to tap');
   await walker.locator('#bookmarkList .bookmark button').first().click();
   check(!(await walker.locator('#help').isVisible()), 'choosing a bookmark closes the panel');
-  await walker.waitForFunction(() => window.oldTownWalk.status().arriving === 0, null, { timeout: 120000 });
+  await walker.waitForFunction(() => window.oldTownWalk.status().arriving === 0, null, { timeout: SLOW });
   const returned = await walker.evaluate(() => window.oldTownWalk.status());
   check(Math.hypot(returned.east - markSpot.east, returned.north - markSpot.north) < 3, 'and goes back to it');
   await walker.keyboard.press('KeyH');
@@ -950,12 +1050,29 @@ const SOLID = { east: 493580, north: 4492960 };  // inside a building, from the 
   await saveBtn.click({ force: true });
   check((await walker.locator('#bookmarkList .bookmark').count()) === 20 && (await walker.locator('#shareSaid').textContent()).includes('is the most'), 'a twenty-first is refused, and the panel says why');
   await walker.getByRole('button', { name: 'Delete Test corner' }).click();
+  check((await walker.locator('.bookmarkUndo').textContent()) === 'Undo: put back Test corner' && (await walker.locator('#shareSaid').textContent()).includes('Deleted Test corner'), 'a delete offers "Undo: put back <name>" in the row, and the panel says what was deleted');
+  check((await walker.locator('.bookmarkUndo').boundingBox()).height >= 44, 'the Undo row is big enough to tap');
   check((await walker.locator('#bookmarkList .bookmark').count()) === 19 && (await walker.evaluate(() => JSON.parse(localStorage.getItem('old-town-walk-bookmarks')).length)) === 19, 'the delete button removes one, and that is kept');
   await walker.locator('.bookmarkUndo').click();
   check((await walker.locator('#bookmarkList .bookmark button').first().textContent()) === 'Test corner' && (await walker.evaluate(() => JSON.parse(localStorage.getItem('old-town-walk-bookmarks')).length)) === 20 && !(await walker.locator('.bookmarkUndo').count()), 'Undo puts a deleted bookmark back where it was');
+  check((await walker.locator('#shareSaid').textContent()).includes('Put back Test corner'), 'and says so');
+  // The bookmark that came back still goes where it was saved.
+  await walker.evaluate(([e, n]) => window.oldTownWalk.travel({ east: e, north: n }), [landmarks[6].east, landmarks[6].north]);
+  await walker.waitForFunction(() => window.oldTownWalk.status().arriving === 0, null, { timeout: SLOW });
+  await walker.locator('#bookmarkList .bookmark button').first().click();
+  await walker.waitForFunction(() => window.oldTownWalk.status().arriving === 0, null, { timeout: SLOW });
+  const restored = await walker.evaluate(() => window.oldTownWalk.status());
+  check(Math.hypot(restored.east - markSpot.east, restored.north - markSpot.north) < 3, 'the bookmark that Undo put back still goes to where it was saved');
+  // The Undo row lasts while the panel is open, and goes when it closes: the bookmark stays deleted.
+  await walker.keyboard.press('KeyH');
+  await walker.getByRole('button', { name: 'Delete Test corner' }).click();
+  check(await walker.locator('.bookmarkUndo').count() === 1, 'a second delete offers Undo again');
+  await walker.keyboard.press('Escape');
+  await walker.keyboard.press('KeyH');
+  check(await walker.locator('.bookmarkUndo').count() === 0 && (await walker.locator('#bookmarkList .bookmark').count()) === 19, 'the Undo row goes once the panel closes, and the bookmark stays deleted');
   await walker.evaluate(() => localStorage.setItem('old-town-walk-bookmarks', JSON.stringify([{ name: 'ok', e: 493300, n: 4492700, y: 1, p: 0, h: 2, m: 0 }, { name: 'bad', e: 'x' }, { name: '', e: 493300, n: 4492700, y: 1, p: 0, h: 2, m: 0 }, 7, null])));
   await walker.reload();
-  await walker.waitForFunction(() => window.oldTownWalk && window.oldTownWalk.status().ready === 1, null, { timeout: 180000 });
+  await walker.waitForFunction(() => window.oldTownWalk && window.oldTownWalk.status().ready === 1, null, { timeout: SLOW });
   check((await walker.locator('#bookmarkList .bookmark').count()) === 1, 'saved bookmarks that cannot be believed are ignored');
   await walker.close();
   const atTheStart = await returning({ e: Math.floor(first.east), n: Math.floor(first.north), y: 225, p: 0, h: 2, m: 0 });
@@ -967,7 +1084,7 @@ const SOLID = { east: 493580, north: 4492960 };  // inside a building, from the 
     await setup(ctx);
     const tab = await ctx.newPage();
     await tab.goto(url);
-    const shown = await tab.waitForFunction(() => document.querySelector('.sk-loader.sk-fallback .otw-retry') && document.querySelector('.sk-loader').innerText, null, { timeout: 60000 }).then((h) => h.jsonValue(), () => '');
+    const shown = await tab.waitForFunction(() => document.querySelector('.sk-loader.sk-fallback .otw-retry') && document.querySelector('.sk-loader').innerText, null, { timeout: SLOW }).then((h) => h.jsonValue(), () => '');
     const retry = await tab.locator('.otw-retry').boundingBox().catch(() => null);
     check(shown.includes(wanted) && retry && retry.height >= 44, `${label}: says what went wrong and offers "Try again"`);
     await ctx.close();
