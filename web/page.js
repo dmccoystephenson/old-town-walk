@@ -633,13 +633,15 @@
   function setMapBig(on) {
     document.body.classList.toggle("map-open", on);
     mapView.setAttribute("aria-label", on ? "Large map. Tap a spot to go there" : "Map of where you are. Opens the large map");
+    $("mapBtn").textContent = on ? "Close map" : "Map";  // the one button left above the large map is the way out
+    $("mapBtn").setAttribute("aria-label", on ? "Close map" : "Map");
     mapOpened = performance.now();
     if (on) {
       held.clear();
       lift.up = lift.down = false;
       lookId = null;
       if (locked()) document.exitPointerLock();  // a map to click needs a cursor
-      note(touching() ? "Tap a spot to go there" : "Click a spot to go there. Esc closes this");
+      note(touching() ? "Tap a spot to go there. Close map goes back" : "Click a spot to go there. Esc closes this");
     } else {
       canvas.focus();
       grabMouse();
