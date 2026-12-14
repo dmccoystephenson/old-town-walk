@@ -3,8 +3,10 @@
 #include <cstdio>
 #include <filesystem>
 #include <fstream>
+#include <chrono>
 #include <string>
 #include <vector>
+#include <thread>
 
 #include "otw.h"
 #include "bike_view.h"
@@ -19,6 +21,7 @@
 #include "spot_panels.h"
 #include "streaming.h"
 #include "tile.h"
+#include "tile_reader.h"
 #include "walker.h"
 
 static int failures = 0;
@@ -775,6 +778,41 @@ static void testScript() {
     CHECK(otw::expectHolds("100.4", {"near", "100", "0.5"}) && !otw::expectHolds("101", {"near", "100", "0.5"}));
 }
 
+// A walk's tiles are read on a worker thread: Pending until the file is read, then handed over once. A blocking
+// ask reads on the spot, and a tile that cannot be read says why instead of staying Pending forever.
+static void testTileReader() {
+    const auto wait = [](otw::TileReader& r, TileKey k, otw::Tile& t, std::string* why) {
+        otw::TileFetch got = otw::TileFetch::Pending;
+        for (int i = 0; i < 2000 && got == otw::TileFetch::Pending; ++i) {
+            got = r.fetch(k, t, why, false);
+            if (got == otw::TileFetch::Pending) std::this_thread::sleep_for(std::chrono::milliseconds(5));
+        }
+        return got;
+    };
+    otw::Manifest none;
+    none.dir = "no-such-dir";
+    {
+        otw::TileReader r(none);
+        otw::Tile t;
+        std::string why;
+        CHECK(r.fetch({1, 2}, t, &why, true) == otw::TileFetch::Failed && !why.empty());
+        why.clear();
+        CHECK(wait(r, {1, 2}, t, &why) == otw::TileFetch::Failed && !why.empty());
+        CHECK(r.held() == 0 && r.queued() == 0);  // the answer was handed over once
+    }
+    otw::Manifest m;
+    std::string err;
+    if (!otw::loadManifest(tilesDir, m, &err)) return;
+    otw::TileReader r(m);
+    const TileKey k = m.tiles[5];
+    otw::Tile blocking, later;
+    CHECK(r.fetch(k, blocking, &err, true) == otw::TileFetch::Ready);
+    CHECK(r.fetch(k, later, &err, false) == otw::TileFetch::Pending);  // asked, not here yet
+    CHECK(wait(r, k, later, &err) == otw::TileFetch::Ready);
+    CHECK(later.key == k && later.heights == blocking.heights && later.meshes.size() == blocking.meshes.size());
+    CHECK(r.held() == 0);
+}
+
 // A small map: tile (0,0) only, so a street whose roads lie elsewhere is not on it.
 static otw::Manifest searchMap() {
     otw::Manifest m;
@@ -993,6 +1031,7 @@ int main(int argc, char** argv) {
     testBookmarkList();
     testBookmarkSettings();
     testSpotPanels();
+    testTileReader();
     if (failures) std::fprintf(stderr, "%d failure(s)\n", failures);
     else std::puts("test_app: all checks passed");
     return failures ? 1 : 0;

@@ -77,7 +77,8 @@ if(EMSCRIPTEN)
     -sEXPORTED_RUNTIME_METHODS=HEAPF32,HEAP32,HEAPU8,stringToNewUTF8,UTF8ToString)
 else()
   add_executable(old-town-walk app/main.cpp)
-  target_link_libraries(old-town-walk PRIVATE old_town_walk_tiles strata::static)
+  find_package(Threads REQUIRED)  # the tile reader
+target_link_libraries(old-town-walk PRIVATE old_town_walk_tiles strata::static Threads::Threads)
 endif()
 if(NOT MSVC AND NOT EMSCRIPTEN)
   target_compile_options(old-town-walk PRIVATE -Wall -Wextra)
@@ -88,7 +89,7 @@ endif()
 
 enable_testing()
 add_executable(test_app tests/cpp/test_app.cpp)
-target_link_libraries(test_app PRIVATE old_town_walk_tiles)
+target_link_libraries(test_app PRIVATE old_town_walk_tiles strata::static Threads::Threads)  # strata for the header the reader shares with the stream
 add_test(NAME app_units COMMAND test_app ${CMAKE_CURRENT_SOURCE_DIR}/build/tiles)
 # Headless render (needs build/tiles from `uv run old-town-walk build`), passing through enough tiles to unload some.
 add_test(NAME render_fly
