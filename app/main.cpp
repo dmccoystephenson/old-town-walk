@@ -4,6 +4,7 @@
 #include <chrono>
 #include <cmath>
 #include <cstdio>
+#include <cctype>
 #include <cstdlib>
 #include <cstring>
 #include <filesystem>
@@ -21,6 +22,7 @@
 #include "tile.h"
 #include "bike_view.h"
 #include "map_view.h"
+#include "guided_walk.h"
 #include "place_view.h"
 #include "places_panel.h"
 #include "night_view.h"
@@ -35,7 +37,7 @@ using otw::Clock;
 using otw::Stream;
 double ms(Clock::time_point from) { return otw::msSince(from); }
 
-constexpr int kA = 4, kB = 5, kD = 7, kE = 8, kF = 9, kH = 11, kI = 12, kR = 21, kZ = 29, k9 = 38, k0 = 39, kBackspace = 42, kTab = 43, kMinus = 45, kEquals = 46, kComma = 54, kPeriod = 55, kPageUp = 75, kPageDown = 78, kP = 19, kQ = 20, kSpace = 44, kLeftCtrl = 224, kS = 22, kW = 26, kEscape = 41, kLeftBracket = 47, kRightBracket = 48, kM = 16, kG = 10, kEnter = 40,
+constexpr int kA = 4, kB = 5, kD = 7, kE = 8, kF = 9, kH = 11, kI = 12, kR = 21, kZ = 29, k9 = 38, k0 = 39, kBackspace = 42, kTab = 43, kMinus = 45, kEquals = 46, kComma = 54, kPeriod = 55, kPageUp = 75, kPageDown = 78, kP = 19, kQ = 20, kSpace = 44, kLeftCtrl = 224, kS = 22, kW = 26, kEscape = 41, kLeftBracket = 47, kRightBracket = 48, kM = 16, kG = 10, kT = 23, kEnter = 40,
               kRight = 79, kLeft = 80, kDown = 81, kUp = 82;
 
 constexpr float kGlyph = 16, kLineGap = 22;  // HUD text, in pixels
@@ -53,6 +55,7 @@ constexpr const char* kUsage =
     "  --time T           time of day, 0 to 1 (default 0.45)\n"
     "  --map, --big-map   draw the corner map, or the large one, in a --headless render\n"
     "  --places           draw the Places panel in a --headless render\n"
+    "  --guided           begin the guided walk (in a render, to see its panel)\n"
     "  --settings FILE    keep settings, and where you left off, in FILE (a render reads it too)\n"
     "  --width W --height H  window size\n"
     "  --help             this list\n"
@@ -72,7 +75,7 @@ struct Args {
     float altitude = 60;  // metres above the ground when --fly starts
     float time = 0.45f, yaw = otw::kStartYaw, pitch = 0, radius = 700, walkAhead = 0, east = 0, north = 0, passEast = 0, passNorth = 0;
     int width = 1280, height = 720, bench = 0;
-    bool headless = false, run = false, hud = false, radiusGiven = false, map = false, bigMap = false, placesPanel = false;
+    bool headless = false, run = false, hud = false, radiusGiven = false, map = false, bigMap = false, placesPanel = false, guided = false;
     bool placed = false;  // a --east, --north, --yaw, --pitch, --fly or --bike: start there, not where the last walk ended
 };
 
@@ -107,7 +110,7 @@ bool parse(int argc, char** argv, Args& a) {
             std::fputs(kUsage, stdout);
             std::exit(0);
         }
-        const bool flag = k == "--bike" || k == "--fly" || k == "--headless" || k == "--run" || k == "--hud" || k == "--map" || k == "--big-map" || k == "--places";
+        const bool flag = k == "--bike" || k == "--fly" || k == "--headless" || k == "--run" || k == "--hud" || k == "--map" || k == "--big-map" || k == "--places" || k == "--guided";
         if (!flag && k.rfind("--", 0) == 0 && i + 1 >= argc) {
             std::fprintf(stderr, "old-town-walk: %s needs a value (--help lists the options)\n", k.c_str());
             return false;
@@ -138,6 +141,7 @@ bool parse(int argc, char** argv, Args& a) {
         else if (k == "--map") a.map = true;
         else if (k == "--big-map") a.bigMap = true;
         else if (k == "--places") a.placesPanel = true;
+        else if (k == "--guided") a.guided = true;
         else if (k == "--screenshot") a.screenshot = val();
         else if (k == "--settings") a.settings = val();
         else {
@@ -236,6 +240,7 @@ int main(int argc, char** argv) {
     bool helpOpen = !a.headless, helpAtStart = helpOpen, mouseHeld = false, hurrying = false;
     int helpPage = 0;  // 0 the keys, 1 the map and what goes with it
     bool mapOn = a.map || (!a.headless && saved.map), bigMap = a.bigMap, placesOpen = a.placesPanel, mapMouseWas = false;
+    otw::GuidedWalk walk;
     size_t placeSel = 0;  // the highlighted row of the Places panel
     float mouseX = 0, mouseY = 0;  // the cursor, in drawable pixels, while the large map has it free
     const float mouseScale = [&] {  // SDL reports the mouse in window points, and the screen is drawn in pixels
@@ -308,7 +313,7 @@ int main(int argc, char** argv) {
         const MapCache& m = mapLayout(big);
         if (!m.layout.valid()) return true;
         const float dim[4] = {0, 0, 0, 0.6f}, backing[4] = {0, 0, 0, 0.55f}, ground[4] = {0.16f, 0.2f, 0.17f, 1}, road[4] = {0.62f, 0.64f, 0.6f, 1};
-        const float gold[4] = {1, 0.85f, 0.35f, 1}, ink[4] = {0.05f, 0.05f, 0.05f, 1}, you[4] = {1, 0.35f, 0.25f, 1};
+        const float white[4] = {1, 1, 1, 1}, gold[4] = {1, 0.85f, 0.35f, 1}, ink[4] = {0.05f, 0.05f, 0.05f, 1}, you[4] = {1, 0.35f, 0.25f, 1};
         std::vector<StrataRect> rects;
         auto add = [&](const otw::MapRect& r, const float color[4]) { rects.push_back({r.x, r.y, r.w, r.h, {color[0], color[1], color[2], color[3]}}); };
         if (big) rects.push_back({0, 0, static_cast<float>(w), static_cast<float>(h), {dim[0], dim[1], dim[2], dim[3]}});
@@ -316,13 +321,17 @@ int main(int argc, char** argv) {
         for (const otw::MapRect& r : m.tiles) add(r, ground);
         for (const otw::MapRect& r : m.roads) add(r, road);
         const float dot = big ? 8.0f : 4.0f;
-        for (const otw::Place& p : manifest.places) add({m.layout.x(p.east) - dot / 2, m.layout.y(p.north) - dot / 2, dot, dot}, gold);
+        for (size_t i = 0; i < manifest.places.size(); ++i) {
+            const otw::Place& p = manifest.places[i];
+            const bool target = walk.active() && i == walk.next();  // the guided walk's next landmark is bigger and white
+            const float d = target ? dot + 4 : dot;
+            add({m.layout.x(p.east) - d / 2, m.layout.y(p.north) - d / 2, d, d}, target ? white : gold);
+        }
         const float cx = m.layout.x(stream.east(walker.x)), cy = m.layout.y(stream.north(walker.z)), size = big ? 12.0f : 7.0f;
         for (const otw::MapRect& r : otw::mapArrow(cx, cy, walker.yawDeg, size + 2)) add(r, ink);
         for (const otw::MapRect& r : otw::mapArrow(cx, cy, walker.yawDeg, size)) add(r, you);
         if (!check(strata_submit_rects(engine, rects.data(), static_cast<int32_t>(rects.size())), "map")) return false;
         if (!big) return true;
-        const float white[4] = {1, 1, 1, 1};
         const std::string title = "Click a spot to go there. Esc or M closes the map";
         if (!writeLines(static_cast<float>(w) / 2 - static_cast<float>(title.size()) * kGlyph / 2, 12, title, white)) return false;
         for (size_t i = 0; i < manifest.places.size(); ++i) {
@@ -394,6 +403,20 @@ int main(int argc, char** argv) {
             if (!check(strata_submit_rects(engine, &panel, 1), "help panel") || !writeLines(panel.x + 8, 14, page, white)) return false;
         }
         if (mapOn && !helpOpen && !drawMap(false)) return false;  // the help takes its corner
+        if (walk.active() && walk.next() < manifest.places.size()) {
+            const otw::Place& target = manifest.places[walk.next()];
+            const double east = stream.east(walker.x), north = stream.north(walker.z);
+            const std::string line1 = otw::nextText(target.name, otw::placeDistance(target, east, north));
+            const float turn = otw::turnToFace(walker.yawDeg, east, north, target.east, target.north);
+            std::string line2 = otw::sideWord(turn);  // the keys are in the message that starts the walk, and on the help's second page
+            line2[0] = static_cast<char>(std::toupper(static_cast<unsigned char>(line2[0])));
+            const float width = static_cast<float>(std::max(line1.size(), line2.size())) * kGlyph + 52, top = hud ? 8 * kLineGap + 24 : 8;
+            std::vector<StrataRect> rects = {{8, top, width, 2 * kLineGap + 10, {0, 0, 0, 0.5f}}};
+            const float ink[4] = {0.05f, 0.05f, 0.05f, 1}, gold[4] = {1, 0.85f, 0.35f, 1};
+            for (const otw::MapRect& r : otw::mapArrow(8 + 22, top + kLineGap + 5, turn, 15)) rects.push_back({r.x, r.y, r.w, r.h, {ink[0], ink[1], ink[2], 1}});
+            for (const otw::MapRect& r : otw::mapArrow(8 + 22, top + kLineGap + 5, turn, 13)) rects.push_back({r.x, r.y, r.w, r.h, {gold[0], gold[1], gold[2], 1}});
+            if (!check(strata_submit_rects(engine, rects.data(), static_cast<int32_t>(rects.size())), "walk panel") || !writeLines(8 + 44, top + 6, line1 + "\n" + line2, white)) return false;
+        }
         if (!hud) return true;
         const otw::HudState state{flying, otw::shownSpeed(flying, bike, flying ? flySpeed : walkSpeed, hurrying), stream.viewRadius(),
                                   walker.eyeY + walker.hop - stream.groundAt(walker.x, walker.z), walker.yawDeg, fps,
@@ -450,6 +473,11 @@ int main(int argc, char** argv) {
         if (signFrames++ % 15 == 0) signs.update(manifest.streets, stream, walker, flying);
         if (signFrames % 15 == 1) {
             if (const otw::Place* arrived = places.update(manifest.places, stream, walker, flying)) placeNote = arrived->name + ": " + arrived->sentence;
+            // Coming to the walk's landmark tells its sentence, also when the player was already standing there.
+            if (const otw::Place* came = walk.update(manifest.places, stream.east(walker.x), stream.north(walker.z))) {
+                placeNote = came->name + ": " + came->sentence;
+                if (!walk.active()) placeNote += " That was the last landmark: the guided walk is over.";
+            }
         }
         if (!placeNote.empty() && noteLeft <= 0) {
             say(otw::wrapped(placeNote, static_cast<size_t>(std::max(20, w - 32)) / static_cast<size_t>(kGlyph)));
@@ -509,6 +537,7 @@ int main(int argc, char** argv) {
     };
 
     if (a.bike && !flying) bike.mount(walker);
+    if (a.guided) walk.start(manifest.places.size());
     if (a.headless) {
         const float dt = 1.0f / 60.0f;
         for (int i = 0, steps = static_cast<int>(a.walkAhead * 60.0f); ok && i < steps; ++i) {
@@ -698,6 +727,22 @@ int main(int argc, char** argv) {
                     } else {
                         bike.mount(walker);
                         say("On the bike: W pedals, S brakes, A and D steer");
+                    }
+                } else if (e.scancode == kT) {
+                    if (held[225] || held[229]) {
+                        if (walk.active()) {
+                            walk.stop();
+                            say("Guided walk stopped");
+                        } else {
+                            say("No guided walk: T starts one");
+                        }
+                    } else if (!walk.active()) {
+                        if (walk.start(manifest.places.size())) say("Guided walk: " + std::to_string(manifest.places.size()) + " landmarks. T skips one, Shift+T stops");
+                        else say("There are no landmarks to walk to");
+                    } else if (walk.skip()) {
+                        say("Skipped to " + manifest.places[walk.next()].name);
+                    } else {
+                        say("That was the last landmark: the guided walk is over");
                     }
                 } else if (otw::timePresetForKey(e.scancode) >= 0) {
                     const int preset = otw::timePresetForKey(e.scancode);

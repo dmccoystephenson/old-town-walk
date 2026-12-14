@@ -56,6 +56,8 @@ constexpr const char* kHelpMore =
     "Shift+M    big map: click to go\n"
     "G          list the landmarks\n"
     "1 2 3 4    dawn noon dusk night\n"
+    "T          guided walk, then skip\n"
+    "Shift+T    stop the guided walk\n"
     "\n"
     "H          hide this help\n"
     "Esc        hide help, free mouse";

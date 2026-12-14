@@ -116,6 +116,7 @@ button opens. Zoom, field of view and screenshots need a keyboard.
 | G | Desktop: list the landmarks. A number key (1 to 9, 0 for the tenth), a click or Enter takes you to one and tells a little of its history; the arrow keys choose, Esc or G closes. The large map numbers the landmarks the same way. In a browser, the Places section of the controls panel does the same. |
 | R | Back to where you started. R again straight away goes back to where you were. |
 | 1, 2, 3, 4 | Desktop: jump to dawn, noon, dusk or night |
+| T | Desktop: start a guided walk through the landmarks in order. The panel says how far the next one is and which way, and its sentence shows on arriving. T again skips one, Shift+T stops. |
 | `[` and `]` | Time of day. Street lamps and lit windows come on as the sun goes down, and the posts stand all day. |
 | P | Save a screenshot, as a download in a browser |
 | L | Browser only: share a link to where you are, with your view, mode and the time of day. The controls panel has a button for it. |
