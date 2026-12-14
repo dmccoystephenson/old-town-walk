@@ -691,6 +691,7 @@
   function wireInput() {
     window.addEventListener("keydown", (e) => {
       if (e.ctrlKey || e.metaKey || e.altKey) return;  // the browser's own shortcuts: Ctrl+F is find, not take off
+      if (e.target.tagName === "INPUT" && e.code !== "Escape") return;  // keys in the link box edit it: Backspace must not reset
       if (mapBig()) {  // the large map takes the keys, so nothing moves behind it
         if (!e.repeat && (e.code === "Escape" || e.code === "KeyM")) setMapBig(false);
         return;
