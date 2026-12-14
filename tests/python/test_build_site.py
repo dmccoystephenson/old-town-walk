@@ -42,7 +42,21 @@ def test_a_clean_build_gets_gzipped_tiles_and_the_real_wasm_size(tmp_path):
 def test_build_paths_are_refused(tmp_path):
     for leak in (b"/home/someone/x.cpp", b"/root/src", b"C:\\Users\\someone"):
         build, tiles = make_build(tmp_path / leak.hex(), wasm=b"\0asm" + leak)
-        assert run(build, tiles, tmp_path / leak.hex() / "site") == 1
+        out = tmp_path / leak.hex() / "site"
+        out.mkdir()
+        (out / "walk.wasm").write_bytes(b"an older build")
+        assert run(build, tiles, out) == 1
+        assert not out.exists() and not out.with_name("site.part").exists()
+
+
+def test_a_passing_build_replaces_the_old_site(tmp_path):
+    build, tiles = make_build(tmp_path)
+    out = tmp_path / "site"
+    out.mkdir()
+    (out / "stale.txt").write_text("from an older build")
+    assert run(build, tiles, out) == 0
+    assert not (out / "stale.txt").exists() and (out / "walk.wasm").is_file()
+    assert not (tmp_path / "site.part").exists()
 
 
 def test_emscriptens_virtual_home_is_not_a_leak(tmp_path):

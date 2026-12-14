@@ -9,5 +9,6 @@ Testing/
 *.zip
 /build-web*/
 /web-site/
+/web-site.part/
 /web/smoke/node_modules/
 /smoke-out/
