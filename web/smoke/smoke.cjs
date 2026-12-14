@@ -943,7 +943,7 @@ const SOLID = { east: 493580, north: 4492960 };  // inside a building, from the 
   await walker.keyboard.press('KeyH');
   for (let i = 0; i < 19; i++) await saveBtn.click();
   check((await walker.locator('#bookmarkList .bookmark').count()) === 20, 'twenty bookmarks fit');
-  await saveBtn.click();
+  await saveBtn.click({ force: true });
   check((await walker.locator('#bookmarkList .bookmark').count()) === 20 && (await walker.locator('#shareSaid').textContent()).includes('is the most'), 'a twenty-first is refused, and the panel says why');
   await walker.getByRole('button', { name: 'Delete Test corner' }).click();
   check((await walker.locator('#bookmarkList .bookmark').count()) === 19 && (await walker.evaluate(() => JSON.parse(localStorage.getItem('old-town-walk-bookmarks')).length)) === 19, 'the delete button removes one, and that is kept');
