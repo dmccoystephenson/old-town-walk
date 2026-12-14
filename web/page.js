@@ -427,7 +427,8 @@
     showPlace(s);
     const speed = s.pace;
     const heading = COMPASS[Math.floor(s.yaw / 45 + 0.5) & 7];
-    const lines = [`${riding ? "riding" : flying ? "flying" : s.hurrying ? "running" : "on foot"}  ${formatSpeed(speed)} m/s`, `street  ${s.street || "-"}`];
+    const mode = s.arriving ? "arriving…" : riding ? "riding" : flying ? "flying" : s.hurrying ? "running" : "on foot";
+    const lines = [`${mode}  ${formatSpeed(speed)} m/s`, `street  ${s.street || "-"}`];
     if (!touching()) {
       lines.push(`facing  ${heading}`);
       if (settings.details) {
