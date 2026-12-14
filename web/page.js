@@ -740,8 +740,10 @@
       }
       if (e.code === "Minus") changeView(-1);
       if (e.code === "Equal") changeView(1);
-      if (!e.repeat && e.code === "BracketLeft") shiftSun(-0.5);
-      if (!e.repeat && e.code === "BracketRight") shiftSun(0.5);
+      if (!e.repeat && (e.code === "BracketLeft" || e.code === "BracketRight")) {
+        shiftSun(e.code === "BracketLeft" ? -0.5 : 0.5);
+        note(`Time of day ${clockTime()}`);  // the clock is in the status box only with Technical details on
+      }
       held.add(e.code);
       if (e.code.startsWith("Arrow") || e.code === "Space") e.preventDefault();
     });
