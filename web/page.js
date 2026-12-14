@@ -266,12 +266,22 @@
     keepSettings();
     note(undo ? "Your settings are back" : `Settings back to the defaults${helpOpen() ? "" : ": Backspace again to undo"}`);
   }
+  let beforeStart = null, startUndoUntil = 0;  // a second R straight away goes back to where the first came from
   function goToStart() {
     if (!mod) return;
+    if (beforeStart && performance.now() < startUndoUntil) {
+      const spot = beforeStart;
+      beforeStart = null;
+      if (travel(spot)) note("Back where you were");
+      return;
+    }
+    const s = status();
+    beforeStart = {east: s.east, north: s.north, yaw: s.yaw, pitch: s.pitch, mode: s.flying ? 2 : s.riding ? 1 : 0, height: s.height};
+    startUndoUntil = performance.now() + NOTE_MS;
     mod._otw_go_to_start();
     setFlying(false);
     setRiding(false);
-    note("Back at the start");
+    note(`Back at the start${helpOpen() || touching() ? "" : ": R again to go back"}`);
   }
 
   const clockMinutes = () => Math.floor(((sunTime / 60 - 360) % 1440 + 1440) % 1440);  // Mountain Daylight Time
