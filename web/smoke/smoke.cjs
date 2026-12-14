@@ -686,7 +686,10 @@ const SOLID = { east: 493580, north: 4492960 };  // inside a building, from the 
     const b = await page.locator('#map').boundingBox();
     await tapAt(b.x + b.width / 2, b.y + b.height / 2);
     await page.waitForFunction(() => document.body.classList.contains('map-open'), null, { timeout: SLOW });
-    await frames(2);  // past the guard against a double tap
+    await frames(2);
+    // Past the guard against a double tap, which the page measures on its own clock: a quick machine draws two frames sooner.
+    const opened = await page.evaluate(() => performance.now());
+    await page.waitForFunction((t) => performance.now() - t > 500, opened, { timeout: SLOW });
   };
   await openMap();
   const fitted = await page.evaluate(() => {
