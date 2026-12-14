@@ -951,6 +951,8 @@ const SOLID = { east: 493580, north: 4492960 };  // inside a building, from the 
   check((await walker.locator('#bookmarkList .bookmark').count()) === 20 && (await walker.locator('#shareSaid').textContent()).includes('is the most'), 'a twenty-first is refused, and the panel says why');
   await walker.getByRole('button', { name: 'Delete Test corner' }).click();
   check((await walker.locator('#bookmarkList .bookmark').count()) === 19 && (await walker.evaluate(() => JSON.parse(localStorage.getItem('old-town-walk-bookmarks')).length)) === 19, 'the delete button removes one, and that is kept');
+  await walker.locator('.bookmarkUndo').click();
+  check((await walker.locator('#bookmarkList .bookmark button').first().textContent()) === 'Test corner' && (await walker.evaluate(() => JSON.parse(localStorage.getItem('old-town-walk-bookmarks')).length)) === 20 && !(await walker.locator('.bookmarkUndo').count()), 'Undo puts a deleted bookmark back where it was');
   await walker.evaluate(() => localStorage.setItem('old-town-walk-bookmarks', JSON.stringify([{ name: 'ok', e: 493300, n: 4492700, y: 1, p: 0, h: 2, m: 0 }, { name: 'bad', e: 'x' }, { name: '', e: 493300, n: 4492700, y: 1, p: 0, h: 2, m: 0 }, 7, null])));
   await walker.reload();
   await walker.waitForFunction(() => window.oldTownWalk && window.oldTownWalk.status().ready === 1, null, { timeout: 180000 });
