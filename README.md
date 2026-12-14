@@ -21,7 +21,10 @@ roof colours sampled from USDA NAIP imagery.*
 needs WebGL 2 and works with a keyboard and mouse or a touch screen: a stick to walk, drag to look, and buttons to
 fly, climb and descend. Tiles are downloaded as they are needed, so the map costs about 4 MB to start and 13 MB if you
 walk all of it. Your settings, and a note that you have seen the controls, are kept in that browser only, and nothing
-is reported. A link to a spot is made only when you ask for one, and nothing about it is stored or reported.
+is reported. A link to a spot is made only when you ask for one, and nothing about it is stored or reported. The same
+holds for the last spot you left off at (offered as "Continue where you left off" on your next visit) and for bookmarks
+you name: they stay in that browser. The controls panel also has Find a street, a guided walk through the landmarks (G, N
+to skip) and dawn, noon, dusk and night buttons (keys 1 to 4).
 
 **On Windows**, download `old-town-walk-windows.zip` from the
 [latest release](https://github.com/dmccoystephenson/old-town-walk/releases/latest), unzip it, and double-click
