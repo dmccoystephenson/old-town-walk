@@ -30,7 +30,8 @@ Controls
   Tab              hide the status panel
   Backspace        put every setting back to its default; press it again straight away to undo
   H                show or hide the controls
-  Esc              free the mouse (click to take it back); Esc again quits
+  Esc              close the controls if they are open, then free the mouse (click to take it
+                   back); Esc again quits
 
 It needs a graphics card with OpenGL 4.5, which most PCs from the last decade have.
 

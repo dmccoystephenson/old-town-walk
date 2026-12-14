@@ -117,9 +117,9 @@ button opens. Zoom, field of view and screenshots need a keyboard.
 | `[` and `]` | Time of day. Street lamps and lit windows come on as the sun goes down, and the posts stand all day. |
 | P | Save a screenshot, as a download in a browser |
 | L | Browser only: share a link to where you are, with your view, mode and the time of day. The controls panel has a button for it. |
-| Tab | Hide the status panel |
+| Tab | Hide or show the status panel. In a browser, Settings has a row for it too, for phones. |
 | Backspace | Put every setting back to its default. Press it again straight away to undo. |
-| Esc | Free the mouse. A click takes it back. On the desktop, Esc again quits. |
+| Esc | Close the controls if they are open, otherwise free the mouse. A click takes it back. On the desktop, Esc again quits. |
 
 The desktop viewer remembers your settings between runs, in `old-town-walk/settings.txt` under your user configuration
 folder. To keep the view level on the bike, change its line `reduce_motion 0` to `reduce_motion 1` while the game is
