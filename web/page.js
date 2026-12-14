@@ -399,6 +399,8 @@
     const spot = readSpot(), here = status();
     if (!spot || Math.hypot(spot.e - here.east, spot.n - here.north) < LAST_FAR_M) return;
     lastSpot = spot;
+    const street = streetNear(spot.e, spot.n, 40);  // so the button says where that was
+    $("continueBtn").textContent = street ? `Continue where you left off: ${street}` : "Continue where you left off";
     $("continueBtn").hidden = false;
     $("start").textContent = "Start walking";
     if (!helpOpen()) setHelp(true);
@@ -634,6 +636,20 @@
         const j = i + 3 < road.length ? i + 2 : i - 2;  // the next point, or the last point's neighbour
         const [x, y] = j > i ? [road[j] - road[i], road[j + 1] - road[i + 1]] : [road[i] - road[j], road[i + 1] - road[j + 1]];
         best = {d, east: road[i], north: road[i + 1], yaw: ((Math.atan2(x, y) * 180 / Math.PI) % 360 + 360) % 360};
+      }
+    });
+    return best;
+  }
+  // The name of the street nearest a spot, within `reach` metres, or "".
+  function streetNear(east, north, reach) {
+    if (!land) return "";
+    let best = "", nearest = reach;
+    land.roads.forEach((road, r) => {
+      for (let i = 0; i + 3 < road.length; i += 2) {
+        const ax = road[i], ay = road[i + 1], dx = road[i + 2] - ax, dy = road[i + 3] - ay, length = dx * dx + dy * dy;
+        const t = length > 0 ? clamp(((east - ax) * dx + (north - ay) * dy) / length, [0, 1]) : 0;
+        const d = Math.hypot(east - ax - dx * t, north - ay - dy * t);
+        if (d <= nearest && land.names.has(land.roadStreets[r])) { nearest = d; best = land.names.get(land.roadStreets[r]); }
       }
     });
     return best;
