@@ -26,8 +26,10 @@ def main(argv: list[str]) -> int:
     if len(argv) != 4:
         print(__doc__, file=sys.stderr)
         return 2
-    build, tiles, out = Path(argv[1]), Path(argv[2]), Path(argv[3])
+    build, tiles, site = Path(argv[1]), Path(argv[2]), Path(argv[3])
     kit = build / "_deps" / "strata-src" / "web" / "kit"
+    # Built beside the site and moved into place only once it passes, so a refused build is never left to serve.
+    out = site.with_name(site.name + ".part")
     if out.exists():
         shutil.rmtree(out)
     (out / "tiles").mkdir(parents=True)
@@ -60,7 +62,13 @@ def main(argv: list[str]) -> int:
                 bad.append(f"{path.name}: {LEAKS.search(path.read_bytes()).group()!r}")
     if bad:
         print("site refused:", *bad, sep="\n  ", file=sys.stderr)
+        shutil.rmtree(out)
+        if site.exists():
+            shutil.rmtree(site)
         return 1
+    if site.exists():
+        shutil.rmtree(site)
+    out = out.rename(site)
     engine = len(gzipped(wasm)) + len(gzipped((out / "walk.js").read_bytes()))
     shell = sum(len(gzipped((out / n).read_bytes())) for n in ("index.html", "page.js", "strata-kit.js", "strata-loader.js"))
     print(f"tiles: {raw} bytes, {packed} gzipped")
