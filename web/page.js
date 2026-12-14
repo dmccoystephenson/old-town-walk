@@ -222,6 +222,8 @@
   }
 
   // Four times of day for the walk's midsummer date, in Mountain Daylight Time. The names and the keys 1 to 4 are the desktop app's.
+  // The clock times are not: the desktop's sun rises at 06:00 and sets at 18:00, so its dawn and dusk come earlier
+  // (app/settings.h). In both, dawn comes just after sunrise and dusk just before sunset.
   const TIMES = [{name: "Dawn", minutes: 5 * 60 + 45}, {name: "Noon", minutes: 12 * 60}, {name: "Dusk", minutes: 20 * 60 + 15}, {name: "Night", minutes: 23 * 60}];
   function setTimeOfDay(index) {
     const {name, minutes} = TIMES[index];
