@@ -35,9 +35,9 @@ Controls
 
 It needs a graphics card with OpenGL 4.5, which most PCs from the last decade have.
 
-Your settings are kept between runs in %APPDATA%\old-town-walk\settings.txt (paste %APPDATA% into the File Explorer
+Your settings, and where you were, are kept between runs, so the game starts where you left off (R goes to the usual start), in %APPDATA%\old-town-walk\settings.txt (paste %APPDATA% into the File Explorer
 address bar to find it). To keep the view level on the bike, close the game and change the line reduce_motion 0 in
-that file to reduce_motion 1 (the file appears after the first run). Delete the file to go back to the defaults.
+that file to reduce_motion 1 (the file appears after the first run). Delete the file to go back to the defaults and the usual start.
 
 See NOTICE.txt for the data licences. Map data is (c) OpenStreetMap contributors under the Open Database License.
 Elevation data and lidar are courtesy of the U.S. Geological Survey, 3D Elevation Program. Roof colours are sampled

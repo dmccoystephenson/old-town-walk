@@ -14,6 +14,7 @@ constexpr float kMinWalkSpeed = 0.7f, kMaxWalkSpeed = 14.0f;
 constexpr float kMinBikeSpeed = 3.0f, kMaxBikeSpeed = 40.0f;
 constexpr float kMinSensitivity = 0.03f, kMaxSensitivity = 0.6f;   // degrees a pixel of mouse movement
 constexpr float kMinFov = 40.0f, kMaxFov = 110.0f, kFovStep = 5.0f;  // vertical, in degrees
+constexpr float kSpotLimit = 20000;  // metres from the start: far past any map, so a bad number is not a place
 constexpr float kSpeedNotch = 1.25f;                           // one wheel notch
 constexpr float kMinViewRadius = 200.0f, kMaxViewRadius = 1500.0f, kViewRadiusStep = 100.0f;  // 1500 m fits the tile budget
 
@@ -49,12 +50,21 @@ constexpr const char* kHelpText =
     "H          hide this help\n"
     "Esc        hide help, free mouse";
 
+// Where the player was when the game closed, in metres east and north of the usual start (small numbers, so a
+// float keeps them to the centimetre), for "continue where I left off".
+struct Spot {
+    bool saved = false;
+    float east = 0, north = 0, yaw = 0, pitch = 0, height = 0;  // height: metres above the ground
+    bool flying = false, riding = false;
+};
+
 // What is kept from one run to the next.
 struct Settings {
     float flySpeed = 20, walkSpeed = 1.4f, viewRadius = 700, sensitivity = 0.15f, fov = 70;
     bool panel = true, invertLook = false;
     float bikeSpeed = 12.0f;
     bool reduceMotion = false;  // keeps the view level on the bike
+    Spot spot = {};
 };
 
 // One "name value" a line. Anything unknown or unreadable keeps its default, and values are held to their ranges, so
@@ -80,15 +90,26 @@ inline Settings parseSettings(const std::string& text) {
         else if (name == "invert_look") s.invertLook = value != 0;
         else if (name == "bike_speed") s.bikeSpeed = std::clamp(value, kMinBikeSpeed, kMaxBikeSpeed);
         else if (name == "reduce_motion") s.reduceMotion = value != 0;
+        else if (name == "spot_saved") s.spot.saved = value != 0;
+        else if (name == "spot_east") s.spot.east = std::clamp(value, -kSpotLimit, kSpotLimit);
+        else if (name == "spot_north") s.spot.north = std::clamp(value, -kSpotLimit, kSpotLimit);
+        else if (name == "spot_yaw") s.spot.yaw = std::clamp(value, 0.0f, 360.0f);
+        else if (name == "spot_pitch") s.spot.pitch = std::clamp(value, -85.0f, 85.0f);
+        else if (name == "spot_height") s.spot.height = std::clamp(value, 0.0f, 2000.0f);
+        else if (name == "spot_flying") s.spot.flying = value != 0;
+        else if (name == "spot_riding") s.spot.riding = value != 0;
     }
     return s;
 }
 
 inline std::string formatSettings(const Settings& s) {
-    char text[240];
-    std::snprintf(text, sizeof text, "fly_speed %.2f\nwalk_speed %.2f\nview_radius %.0f\nsensitivity %.3f\nfov %.0f\npanel %d\ninvert_look %d\n\nbike_speed %.2f\nreduce_motion %d",
+    char text[480];
+    std::snprintf(text, sizeof text, "fly_speed %.2f\nwalk_speed %.2f\nview_radius %.0f\nsensitivity %.3f\nfov %.0f\npanel %d\ninvert_look %d\n\nbike_speed %.2f\nreduce_motion %d\n"
+                  "spot_saved %d\nspot_east %.2f\nspot_north %.2f\nspot_yaw %.1f\nspot_pitch %.1f\nspot_height %.1f\nspot_flying %d\nspot_riding %d\n",
                   static_cast<double>(s.flySpeed), static_cast<double>(s.walkSpeed), static_cast<double>(s.viewRadius),
-                  static_cast<double>(s.sensitivity), static_cast<double>(s.fov), s.panel ? 1 : 0, s.invertLook ? 1 : 0, static_cast<double>(s.bikeSpeed), s.reduceMotion ? 1 : 0);
+                  static_cast<double>(s.sensitivity), static_cast<double>(s.fov), s.panel ? 1 : 0, s.invertLook ? 1 : 0, static_cast<double>(s.bikeSpeed), s.reduceMotion ? 1 : 0,
+                  s.spot.saved ? 1 : 0, static_cast<double>(s.spot.east), static_cast<double>(s.spot.north), static_cast<double>(s.spot.yaw),
+                  static_cast<double>(s.spot.pitch), static_cast<double>(s.spot.height), s.spot.flying ? 1 : 0, s.spot.riding ? 1 : 0);
     return text;
 }
 

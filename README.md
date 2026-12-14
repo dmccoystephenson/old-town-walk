@@ -121,8 +121,10 @@ button opens. Zoom, field of view and screenshots need a keyboard.
 | Backspace | Put every setting back to its default. Press it again straight away to undo. |
 | Esc | Close the controls if they are open, otherwise free the mouse. A click takes it back. On the desktop, Esc again quits. |
 
-The desktop viewer remembers your settings between runs, in `old-town-walk/settings.txt` under your user configuration
-folder. To keep the view level on the bike, change its line `reduce_motion 0` to `reduce_motion 1` while the game is
+The desktop viewer remembers your settings between runs, and where you were: the next run starts there, on foot, in the
+air or on the bike, and R still takes you to the usual start. A start given on the command line (`--east`, `--north`,
+`--yaw`, `--pitch`, `--fly` or `--bike`) is used instead. Both are kept in `old-town-walk/settings.txt` under your user configuration
+folder (delete the `spot_` lines to start from the usual start again). To keep the view level on the bike, change its line `reduce_motion 0` to `reduce_motion 1` while the game is
 closed (the file appears after the first run). The browser follows your system's reduced-motion setting instead.
 `old-town-walk --help` lists the command-line options.
 

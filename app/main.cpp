@@ -48,6 +48,7 @@ constexpr const char* kUsage =
     "  --east M --north M start this far from the usual start\n"
     "  --yaw D --pitch D  start facing this way; yaw 0 is north, 90 is east\n"
     "  --time T           time of day, 0 to 1 (default 0.45)\n"
+    "  --settings FILE    keep settings, and where you left off, in FILE (a render reads it too)\n"
     "  --width W --height H  window size\n"
     "  --help             this list\n"
     "\n"
@@ -61,31 +62,33 @@ constexpr const char* kUsage =
     "Press H in the window for the controls.\n";
 
 struct Args {
-    std::string tiles, screenshot;  // tiles: from --tiles, or found beside the program
+    std::string tiles, screenshot, settings;  // tiles: from --tiles, or found beside the program
     bool bike = false, fly = false;
     float altitude = 60;  // metres above the ground when --fly starts
     float time = 0.45f, yaw = otw::kStartYaw, pitch = 0, radius = 700, walkAhead = 0, east = 0, north = 0, passEast = 0, passNorth = 0;
     int width = 1280, height = 720, bench = 0;
     bool headless = false, run = false, hud = false, radiusGiven = false;
+    bool placed = false;  // a --east, --north, --yaw, --pitch, --fly or --bike: start there, not where the last walk ended
 };
 
 // %APPDATA%/old-town-walk, or the XDG config folder. Outside the program's own folder, so an update cannot lose it.
-std::filesystem::path settingsPath() {
+std::filesystem::path settingsPath(const std::string& given = {}) {
+    if (!given.empty()) return given;
     if (const char* d = std::getenv("APPDATA")) return std::filesystem::path(d) / "old-town-walk" / "settings.txt";
     if (const char* d = std::getenv("XDG_CONFIG_HOME")) return std::filesystem::path(d) / "old-town-walk" / "settings.txt";
     if (const char* d = std::getenv("HOME")) return std::filesystem::path(d) / ".config" / "old-town-walk" / "settings.txt";
     return {};
 }
 
-otw::Settings loadSettings() {
-    std::ifstream in(settingsPath());
+otw::Settings loadSettings(const std::string& given) {
+    std::ifstream in(settingsPath(given));
     std::ostringstream text;
     text << in.rdbuf();
     return otw::parseSettings(text.str());
 }
 
-void saveSettings(const otw::Settings& s) {
-    const std::filesystem::path path = settingsPath();
+void saveSettings(const otw::Settings& s, const std::string& given) {
+    const std::filesystem::path path = settingsPath(given);
     if (path.empty()) return;
     std::error_code ignored;  // settings are a convenience: failing to keep them must not stop anything
     std::filesystem::create_directories(path.parent_path(), ignored);
@@ -107,17 +110,17 @@ bool parse(int argc, char** argv, Args& a) {
         auto val = [&]() -> const char* { return argv[++i]; };
         if (k == "--tiles") a.tiles = val();
         else if (k == "--time") a.time = static_cast<float>(std::atof(val()));
-        else if (k == "--yaw") a.yaw = static_cast<float>(std::atof(val()));
-        else if (k == "--pitch") a.pitch = static_cast<float>(std::atof(val()));
-        else if (k == "--fly") a.fly = true;
-        else if (k == "--bike") a.bike = true;
+        else if (k == "--yaw") a.yaw = static_cast<float>(std::atof(val())), a.placed = true;
+        else if (k == "--pitch") a.pitch = static_cast<float>(std::atof(val())), a.placed = true;
+        else if (k == "--fly") a.fly = a.placed = true;
+        else if (k == "--bike") a.bike = a.placed = true;
         else if (k == "--altitude") a.altitude = static_cast<float>(std::atof(val()));
         else if (k == "--radius") {
             a.radius = static_cast<float>(std::atof(val()));
             a.radiusGiven = true;
         }
-        else if (k == "--east") a.east = static_cast<float>(std::atof(val()));
-        else if (k == "--north") a.north = static_cast<float>(std::atof(val()));
+        else if (k == "--east") a.east = static_cast<float>(std::atof(val())), a.placed = true;
+        else if (k == "--north") a.north = static_cast<float>(std::atof(val())), a.placed = true;
         else if (k == "--pass-east") a.passEast = static_cast<float>(std::atof(val()));
         else if (k == "--pass-north") a.passNorth = static_cast<float>(std::atof(val()));
         else if (k == "--walk-ahead") a.walkAhead = static_cast<float>(std::atof(val()));
@@ -128,6 +131,7 @@ bool parse(int argc, char** argv, Args& a) {
         else if (k == "--run") a.run = true;
         else if (k == "--hud") a.hud = true;
         else if (k == "--screenshot") a.screenshot = val();
+        else if (k == "--settings") a.settings = val();
         else {
             std::fprintf(stderr, "old-town-walk: unknown option %s (--help lists the options)\n", k.c_str());
             return false;
@@ -168,10 +172,26 @@ int main(int argc, char** argv) {
     if (!check(strata_create(&desc, &engine), "cannot start the renderer")) return 1;
     std::printf("Strata %s on %s\n", strata_version_string(), strata_gpu_description(engine));
 
-    // A render has to come out the same for everyone, so only a window reads or writes saved settings.
-    const otw::Settings saved = a.headless ? otw::Settings{} : loadSettings();
-    if (!a.radiusGiven && !a.headless) a.radius = saved.viewRadius;
-    const double startEast = manifest.startEast + otw::kStartEast + a.east, startNorth = manifest.startNorth + otw::kStartNorth + a.north;
+    // A render has to come out the same for everyone, so only a window reads or writes saved settings, unless --settings names a file.
+    const bool useSaved = !a.headless || !a.settings.empty();
+    const otw::Settings saved = useSaved ? loadSettings(a.settings) : otw::Settings{};
+    if (!a.radiusGiven && useSaved) a.radius = saved.viewRadius;
+    // The usual start, which R returns to. A walk that ended elsewhere on the map begins there instead, unless the command line says where.
+    const double homeEast = manifest.startEast + otw::kStartEast, homeNorth = manifest.startNorth + otw::kStartNorth;
+    double startEast = homeEast + a.east, startNorth = homeNorth + a.north;
+    const float homeYaw = a.yaw, homePitch = a.pitch;
+    const double resetEast = homeEast + a.east, resetNorth = homeNorth + a.north;  // where R goes
+    const otw::Spot& left = saved.spot;
+    if (useSaved && !a.placed && left.saved && manifest.has({static_cast<int>(std::floor((homeEast + left.east) / manifest.tileSize)),
+                                                                static_cast<int>(std::floor((homeNorth + left.north) / manifest.tileSize))})) {
+        startEast = homeEast + left.east;
+        startNorth = homeNorth + left.north;
+        a.yaw = left.yaw;
+        a.pitch = left.pitch;
+        a.fly = left.flying;
+        a.bike = left.riding && !left.flying;
+        if (left.flying) a.altitude = std::max(left.height, otw::kFlyClearance);
+    }
     const otw::TileKey origin{static_cast<int>(std::floor(startEast / manifest.tileSize)),
                                 static_cast<int>(std::floor(startNorth / manifest.tileSize))};
     otw::StreamConfig config;
@@ -409,7 +429,22 @@ int main(int argc, char** argv) {
 
     std::puts("H shows the controls");
     bool running = ok;
-    const float startX = walker.x, startZ = walker.z;
+    // Sets the player down at a spot (UTM) with the map around it loaded, clear of any building. False off the map.
+    auto goTo = [&](double east, double north, float yaw, float pitch) -> bool {
+        const float x = static_cast<float>(east - stream.east(0)), z = static_cast<float>(stream.north(0) - north);
+        if (!stream.overTile(x, z)) return false;
+        bike.dismount();
+        walker.x = x;
+        walker.z = z;
+        walker.yawDeg = yaw;
+        walker.pitchDeg = pitch;
+        walker.hop = walker.hopSpeed = 0;
+        flying = false;
+        stream.update(x, z, 1000);  // all of it now, so the ground is there to stand on
+        walker.clearOfBuildings(stream.solids(), walkableHere);
+        walker.eyeY = stream.groundAt(walker.x, walker.z) + otw::kEyeHeight;
+        return true;
+    };
     auto changeSpeed = [&](int notches) {
         float& speed = flying ? flySpeed : bike.riding ? bikeSpeed : walkSpeed;
         const float before = speed;
@@ -432,7 +467,11 @@ int main(int argc, char** argv) {
     };
     auto holdMouse = [&](bool hold) { mouseHeld = check(strata_set_relative_mouse_mode(engine, hold ? 1 : 0), "mouse look") && hold; };
     holdMouse(true);
-    auto current = [&]() -> otw::Settings { return {flySpeed, walkSpeed, stream.viewRadius(), sensitivity, fov, hud, invertLook, bikeSpeed, reduceMotion}; };
+    auto whereAmI = [&]() -> otw::Spot {
+        return {true, static_cast<float>(stream.east(walker.x) - homeEast), static_cast<float>(stream.north(walker.z) - homeNorth), walker.yawDeg, walker.pitchDeg,
+                std::max(0.0f, walker.eyeY - stream.groundAt(walker.x, walker.z)), flying, bike.riding};
+    };
+    auto current = [&]() -> otw::Settings { return {flySpeed, walkSpeed, stream.viewRadius(), sensitivity, fov, hud, invertLook, bikeSpeed, reduceMotion, whereAmI()}; };
     otw::Settings beforeReset;
     float undoLeft = 0;  // seconds a second Backspace still undoes the first
     struct Spot { float x, z, yaw, pitch, eyeY; bool flying, riding; } beforeStart{};
@@ -516,20 +555,14 @@ int main(int argc, char** argv) {
                     walker.pitchDeg = beforeStart.pitch;
                     walker.eyeY = beforeStart.eyeY;
                     walker.hop = walker.hopSpeed = 0;
+                    stream.update(walker.x, walker.z, 1000);  // the start may be far from here
                     flying = beforeStart.flying;
                     if (beforeStart.riding) bike.mount(walker);
                     say("Back where you were");
                 } else if (e.scancode == kR) {
                     beforeStart = {walker.x, walker.z, walker.yawDeg, walker.pitchDeg, walker.eyeY, flying, bike.riding};
                     startUndoLeft = 3;
-                    bike.dismount();
-                    walker.x = startX;
-                    walker.z = startZ;
-                    walker.yawDeg = a.yaw;
-                    walker.pitchDeg = a.pitch;
-                    flying = false;
-                    walker.hop = walker.hopSpeed = 0;
-                    walker.eyeY = stream.groundAt(startX, startZ) + otw::kEyeHeight;
+                    goTo(resetEast, resetNorth, homeYaw, homePitch);
                     say("Back at the start: R again to go back");
                 } else if (e.scancode == kP) {
                     char name[64];
@@ -585,7 +618,7 @@ int main(int argc, char** argv) {
         night.tick(dt);
         if (!stream.update(walker.x, walker.z, 1) || !draw() || !check(strata_present(engine), "present")) running = false;
     }
-    saveSettings(current());
+    saveSettings(current(), a.settings);
     strata_destroy(engine);
     return 0;
 }
