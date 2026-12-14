@@ -699,6 +699,10 @@ int main(int argc, char** argv) {
                         bike.mount(walker);
                         say("On the bike: W pedals, S brakes, A and D steer");
                     }
+                } else if (otw::timePresetForKey(e.scancode) >= 0) {
+                    const int preset = otw::timePresetForKey(e.scancode);
+                    light.time_of_day = otw::kTimePresets[preset].time;
+                    say(otw::timePresetText(preset));
                 } else if (e.scancode == kG) {
                     openPlaces();
                 } else if (e.scancode == kM) {

@@ -643,6 +643,15 @@ static void testHelpFits() {
     }
 }
 
+static void testTimePresets() {
+    CHECK(otw::timePresetForKey(30) == 0 && otw::timePresetForKey(33) == 3 && otw::timePresetForKey(29) == -1 && otw::timePresetForKey(34) == -1);
+    CHECK(std::string(otw::kTimePresets[0].name) == "Dawn" && std::string(otw::kTimePresets[1].name) == "Noon");
+    CHECK(std::string(otw::kTimePresets[2].name) == "Dusk" && std::string(otw::kTimePresets[3].name) == "Night");
+    for (const otw::TimePreset& p : otw::kTimePresets) CHECK(p.time >= 0 && p.time < 1);
+    CHECK(otw::kTimePresets[1].time == 0.5f && otw::kTimePresets[0].time < otw::kTimePresets[1].time && otw::kTimePresets[2].time > otw::kTimePresets[1].time);
+    CHECK(otw::timePresetText(1) == "Noon, 12:00" && otw::timePresetText(0) == "Dawn, 06:29" && otw::timePresetText(3) == "Night, 22:05");
+}
+
 static void testMap() {
     otw::Manifest m;
     m.tileSize = 500;
@@ -725,6 +734,7 @@ int main(int argc, char** argv) {
     testTravelDirection();
     testHelpFits();
     testMap();
+    testTimePresets();
     testPlacesPanel();
     if (failures) std::fprintf(stderr, "%d failure(s)\n", failures);
     else std::puts("test_app: all checks passed");
