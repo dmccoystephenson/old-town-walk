@@ -202,6 +202,7 @@
     $("settings").hidden = false;
     $("places").hidden = $("placeList").childElementCount === 0;
     $("streets").hidden = !land;
+    $("bookmarks").hidden = false;
   }
   const helpOpen = () => $("help").classList.contains("on");
   function setHelp(on) {
@@ -647,6 +648,59 @@
     return found;
   }
 
+  /* ------------------------------------------------------- bookmarks */
+  // Spots the player has named, kept in this browser only: the share link's fields, each believed only in its range, with
+  // a name of at most 40 characters. A few at most, so the list stays short enough to scan on a phone.
+  const BOOKMARKS = "old-town-walk-bookmarks", MAX_BOOKMARKS = 20, MAX_NAME = 40;
+  let bookmarks = [];
+  function loadBookmarks() {
+    let saved = [];
+    try { saved = JSON.parse(stored.get(BOOKMARKS) || "[]"); } catch (e) { /* none */ }
+    bookmarks = (Array.isArray(saved) ? saved : []).filter((b) => b && typeof b === "object" && typeof b.name === "string" && b.name.trim() &&
+      ["e", "n", "y", "p", "h", "m"].every((k) => typeof b[k] === "number" && b[k] >= LINK[k][0] && b[k] <= LINK[k][1]) && Number.isInteger(b.m))
+      .slice(0, MAX_BOOKMARKS).map((b) => ({...b, name: b.name.trim().slice(0, MAX_NAME)}));
+  }
+  const keepBookmarks = () => stored.set(BOOKMARKS, JSON.stringify(bookmarks));
+  function showBookmarks() {
+    $("bookmarkList").replaceChildren(...bookmarks.map((spot, i) => {
+      const row = document.createElement("div"), go = document.createElement("button"), del = document.createElement("button");
+      row.className = "bookmark";
+      go.textContent = spot.name;
+      go.addEventListener("click", () => goToBookmark(i));
+      del.textContent = "\u00D7";
+      del.setAttribute("aria-label", `Delete ${spot.name}`);
+      del.addEventListener("click", () => deleteBookmark(i));
+      row.append(go, del);
+      return row;
+    }));
+    $("bookmarkSave").setAttribute("aria-disabled", String(bookmarks.length >= MAX_BOOKMARKS));
+  }
+  function saveBookmark() {
+    if (!shown) return;
+    const s = status();
+    if (s.arriving) { say("Wait until you have arrived"); return; }
+    if (bookmarks.length >= MAX_BOOKMARKS) { say(`${MAX_BOOKMARKS} bookmarks is the most: delete one to make room`); return; }
+    const typed = $("bookmarkName").value.replace(/\s+/g, " ").trim().slice(0, MAX_NAME);
+    const name = typed || s.street || `Spot ${bookmarks.length + 1}`;
+    bookmarks.push({name, e: Math.floor(s.east), n: Math.floor(s.north), y: Math.round(s.yaw) % 360, p: Math.round(s.pitch),
+      h: clamp(Math.round(s.height), LINK.h), m: s.riding ? 1 : s.flying ? 2 : 0});
+    $("bookmarkName").value = "";
+    keepBookmarks();
+    showBookmarks();
+    say(`Saved ${name}`);
+  }
+  function goToBookmark(i) {
+    const b = bookmarks[i];
+    if (b && travel({east: b.e, north: b.n, yaw: b.y, pitch: b.p, height: b.h, mode: b.m})) { setHelp(false); note(`Back at ${b.name}`); }
+    else say("That spot is not on the map");
+  }
+  function deleteBookmark(i) {
+    const [gone] = bookmarks.splice(i, 1);
+    keepBookmarks();
+    showBookmarks();
+    say(`Deleted ${gone.name}`);
+  }
+
   /* ------------------------------------------------------- the map */
   // North is always up: only the arrow turns. The roads are drawn once for each size the map takes, to a canvas of
   // their own, and after that the only work is copying them back under the arrow, and only when the arrow has moved.
@@ -1004,6 +1058,8 @@
     window.addEventListener("pagehide", () => keepSpot(true));
     document.addEventListener("visibilitychange", () => { if (document.hidden) keepSpot(true); });
     $("homeBtn").addEventListener("click", () => { goToStart(); setHelp(false); });
+    $("bookmarkSave").addEventListener("click", saveBookmark);
+    $("bookmarkName").addEventListener("keydown", (e) => { if (e.code === "Enter" || e.code === "NumpadEnter") saveBookmark(); });
     $("streetSearch").addEventListener("input", showStreetResults);
     $("streetSearch").addEventListener("keydown", (e) => {
       if (e.code !== "Enter" && e.code !== "NumpadEnter") return;
@@ -1027,7 +1083,7 @@
     $("detailsValue").addEventListener("click", () => { settings.details = !settings.details; keepSettings(); });
     $("resetBtn").addEventListener("click", resetSettings);
     // Opening it near the foot of the panel would otherwise leave it out of sight on a short screen.
-    for (const panel of [$("places"), $("streets"), $("settings")]) panel.addEventListener("toggle", () => { if (panel.open) panel.scrollIntoView({block: "nearest"}); });
+    for (const panel of [$("places"), $("streets"), $("bookmarks"), $("settings")]) panel.addEventListener("toggle", () => { if (panel.open) panel.scrollIntoView({block: "nearest"}); });
   }
 
   /* ------------------------------------------------------- frames */
@@ -1079,6 +1135,8 @@
   async function boot() {
     if (coarse) useTouch();
     loadSettings();
+    loadBookmarks();
+    showBookmarks();
     wireInput();
     wireMap();
     mod = await StrataLoader.load({
@@ -1096,6 +1154,7 @@
     land = readLand(manifest);
     listPlaces(manifest);
     $("streets").hidden = !land;
+    $("bookmarks").hidden = false;
     $("places").hidden = $("placeList").childElementCount === 0;  // on the welcome too: a landmark is a good first stop
     kit = StrataKit.create({
       module: mod, canvas, idleOrbit: false, dprCap: coarse ? 1.5 : 2,
