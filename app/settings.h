@@ -42,7 +42,7 @@ constexpr const char* kHelpText =
     "B          get on / off the bike\n"
     "E Q        fly up / down\n"
     "[ ]        time of day\n"
-    "R          back to the start\n"
+    "R          to start (again: undo)\n"
     "P          screenshot\n"
     "Tab        status panel on / off\n"
     "Backspace  reset (again to undo)\n"

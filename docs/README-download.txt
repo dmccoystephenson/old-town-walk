@@ -25,7 +25,7 @@ Controls
   E or Space       climb while flying
   Q or Ctrl        descend while flying
   [ and ]          time of day
-  R                back to the start
+  R                back to the start; R again straight away goes back to where you were
   P                save a screenshot
   Tab              hide the status panel
   Backspace        put every setting back to its default; press it again straight away to undo
