@@ -26,6 +26,7 @@ Controls
   Q or Ctrl        descend while flying
   [ and ]          time of day
   M                show or hide the map; Shift+M opens it large, and a click on it goes there
+  G                list the landmarks: a number key, a click or Enter goes to one and tells its history
   R                back to the start; R again straight away goes back to where you were
   P                save a screenshot
   Tab              hide the status panel

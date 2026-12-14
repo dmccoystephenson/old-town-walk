@@ -113,6 +113,7 @@ button opens. Zoom, field of view and screenshots need a keyboard.
 | Z | Hold to zoom in on something far away |
 | B | Get on or off the bike: W pedals, S brakes and backs up, A and D steer, Shift goes faster |
 | M | Show or hide the map in the corner (the desktop viewer remembers it), also with the Map button in a browser. Shift+M, or a click on the map, opens it large, where a click on a spot or a numbered landmark takes you there. Esc or M closes it. |
+| G | Desktop: list the landmarks. A number key (1 to 9, 0 for the tenth), a click or Enter takes you to one and tells a little of its history; the arrow keys choose, Esc or G closes. The large map numbers the landmarks the same way. In a browser, the Places section of the controls panel does the same. |
 | R | Back to where you started. R again straight away goes back to where you were. |
 | `[` and `]` | Time of day. Street lamps and lit windows come on as the sun goes down, and the posts stand all day. |
 | P | Save a screenshot, as a download in a browser |

@@ -22,6 +22,7 @@
 #include "bike_view.h"
 #include "map_view.h"
 #include "place_view.h"
+#include "places_panel.h"
 #include "night_view.h"
 #include "sign_view.h"
 #include "tile_stream.h"
@@ -34,7 +35,7 @@ using otw::Clock;
 using otw::Stream;
 double ms(Clock::time_point from) { return otw::msSince(from); }
 
-constexpr int kA = 4, kB = 5, kD = 7, kE = 8, kF = 9, kH = 11, kI = 12, kR = 21, kZ = 29, k9 = 38, k0 = 39, kBackspace = 42, kTab = 43, kMinus = 45, kEquals = 46, kComma = 54, kPeriod = 55, kPageUp = 75, kPageDown = 78, kP = 19, kQ = 20, kSpace = 44, kLeftCtrl = 224, kS = 22, kW = 26, kEscape = 41, kLeftBracket = 47, kRightBracket = 48, kM = 16,
+constexpr int kA = 4, kB = 5, kD = 7, kE = 8, kF = 9, kH = 11, kI = 12, kR = 21, kZ = 29, k9 = 38, k0 = 39, kBackspace = 42, kTab = 43, kMinus = 45, kEquals = 46, kComma = 54, kPeriod = 55, kPageUp = 75, kPageDown = 78, kP = 19, kQ = 20, kSpace = 44, kLeftCtrl = 224, kS = 22, kW = 26, kEscape = 41, kLeftBracket = 47, kRightBracket = 48, kM = 16, kG = 10, kEnter = 40,
               kRight = 79, kLeft = 80, kDown = 81, kUp = 82;
 
 constexpr float kGlyph = 16, kLineGap = 22;  // HUD text, in pixels
@@ -51,6 +52,7 @@ constexpr const char* kUsage =
     "  --yaw D --pitch D  start facing this way; yaw 0 is north, 90 is east\n"
     "  --time T           time of day, 0 to 1 (default 0.45)\n"
     "  --map, --big-map   draw the corner map, or the large one, in a --headless render\n"
+    "  --places           draw the Places panel in a --headless render\n"
     "  --settings FILE    keep settings, and where you left off, in FILE (a render reads it too)\n"
     "  --width W --height H  window size\n"
     "  --help             this list\n"
@@ -70,7 +72,7 @@ struct Args {
     float altitude = 60;  // metres above the ground when --fly starts
     float time = 0.45f, yaw = otw::kStartYaw, pitch = 0, radius = 700, walkAhead = 0, east = 0, north = 0, passEast = 0, passNorth = 0;
     int width = 1280, height = 720, bench = 0;
-    bool headless = false, run = false, hud = false, radiusGiven = false, map = false, bigMap = false;
+    bool headless = false, run = false, hud = false, radiusGiven = false, map = false, bigMap = false, placesPanel = false;
     bool placed = false;  // a --east, --north, --yaw, --pitch, --fly or --bike: start there, not where the last walk ended
 };
 
@@ -105,7 +107,7 @@ bool parse(int argc, char** argv, Args& a) {
             std::fputs(kUsage, stdout);
             std::exit(0);
         }
-        const bool flag = k == "--bike" || k == "--fly" || k == "--headless" || k == "--run" || k == "--hud" || k == "--map" || k == "--big-map";
+        const bool flag = k == "--bike" || k == "--fly" || k == "--headless" || k == "--run" || k == "--hud" || k == "--map" || k == "--big-map" || k == "--places";
         if (!flag && k.rfind("--", 0) == 0 && i + 1 >= argc) {
             std::fprintf(stderr, "old-town-walk: %s needs a value (--help lists the options)\n", k.c_str());
             return false;
@@ -135,6 +137,7 @@ bool parse(int argc, char** argv, Args& a) {
         else if (k == "--hud") a.hud = true;
         else if (k == "--map") a.map = true;
         else if (k == "--big-map") a.bigMap = true;
+        else if (k == "--places") a.placesPanel = true;
         else if (k == "--screenshot") a.screenshot = val();
         else if (k == "--settings") a.settings = val();
         else {
@@ -232,7 +235,8 @@ int main(int argc, char** argv) {
     float flySpeed = saved.flySpeed, walkSpeed = saved.walkSpeed, sensitivity = saved.sensitivity, fov = saved.fov, zoom = 1, fps = 60;
     bool helpOpen = !a.headless, helpAtStart = helpOpen, mouseHeld = false, hurrying = false;
     int helpPage = 0;  // 0 the keys, 1 the map and what goes with it
-    bool mapOn = a.map || (!a.headless && saved.map), bigMap = a.bigMap, mapMouseWas = false;
+    bool mapOn = a.map || (!a.headless && saved.map), bigMap = a.bigMap, placesOpen = a.placesPanel, mapMouseWas = false;
+    size_t placeSel = 0;  // the highlighted row of the Places panel
     float mouseX = 0, mouseY = 0;  // the cursor, in drawable pixels, while the large map has it free
     const float mouseScale = [&] {  // SDL reports the mouse in window points, and the screen is drawn in pixels
         int dw = 0, dh = 0;
@@ -333,6 +337,40 @@ int main(int argc, char** argv) {
         }
         return true;
     };
+    // The Places panel: the landmarks in a list, the highlighted one's sentence beneath.
+    auto drawPlacesPanel = [&]() -> bool {
+        const otw::PlacesPanel panel = otw::placesPanel(static_cast<float>(w), static_cast<float>(h), manifest.places);
+        const float white[4] = {1, 1, 1, 1}, gold[4] = {1, 0.85f, 0.35f, 1};
+        std::vector<StrataRect> rects = {{0, 0, static_cast<float>(w), static_cast<float>(h), {0, 0, 0, 0.6f}},
+                                         {panel.x, panel.y, panel.w, panel.h, {0, 0, 0, 0.75f}}};
+        if (placeSel < manifest.places.size()) rects.push_back({panel.x + 4, panel.rowsTop + static_cast<float>(placeSel) * panel.rowHeight - 2, panel.w - 8, panel.rowHeight, {1, 0.85f, 0.35f, 0.3f}});
+        if (!check(strata_submit_rects(engine, rects.data(), static_cast<int32_t>(rects.size())), "places panel")) return false;
+        std::vector<StrataText> texts;
+        const std::string title = "Go to: a number key (0 is 10), a click or Enter. Esc closes";
+        const std::string heading = title.size() <= panel.columns ? title : "Go to: a click or Enter. Esc closes";
+        texts.push_back({panel.x + 8, panel.y + 8, panel.glyph, STRATA_TEXT_SHADOW, {gold[0], gold[1], gold[2], 1}, heading.c_str()});
+        std::vector<std::string> rows;
+        for (size_t i = 0; i < manifest.places.size(); ++i) rows.push_back(otw::placeRow(i, manifest.places[i].name));
+        for (size_t i = 0; i < rows.size(); ++i)
+            texts.push_back({panel.x + 8, panel.rowsTop + static_cast<float>(i) * panel.rowHeight, panel.glyph, STRATA_TEXT_SHADOW,
+                             {white[0], white[1], white[2], i == placeSel ? 1.0f : 0.85f}, rows[i].c_str()});
+        std::vector<std::string> sentence;
+        if (placeSel < manifest.places.size()) {
+            const std::string wrappedText = otw::wrapped(manifest.places[placeSel].sentence, panel.columns);
+            std::string line;
+            for (char c : wrappedText + "\n") {
+                if (c == '\n') {
+                    sentence.push_back(line);
+                    line.clear();
+                } else {
+                    line += c;
+                }
+            }
+        }
+        for (size_t i = 0; i < sentence.size(); ++i)
+            texts.push_back({panel.x + 8, panel.sentenceTop + static_cast<float>(i) * panel.rowHeight, panel.glyph, STRATA_TEXT_SHADOW, {gold[0], gold[1], gold[2], 1}, sentence[i].c_str()});
+        return check(strata_submit_text(engine, texts.data(), static_cast<int32_t>(texts.size())), "places text");
+    };
     auto overlay = [&]() -> bool {
         const float white[4] = {1, 1, 1, 1}, yellow[4] = {1, 0.9f, 0.5f, 1};
         const float centre = static_cast<float>(w) / 2;
@@ -343,11 +381,12 @@ int main(int argc, char** argv) {
         }
         const float noteRows = static_cast<float>(std::count(note.begin(), note.end(), '\n'));
         if (noteLeft > 0 && !writeLines(centre - static_cast<float>(otw::widest(note)) * kGlyph / 2, static_cast<float>(h) - 56 - noteRows * kLineGap, note, yellow)) return false;
-        if (!a.headless && !mouseHeld && !bigMap) {
+        if (!a.headless && !mouseHeld && !bigMap && !placesOpen) {
             const std::string freed = helpOpen ? "Click to look around. Esc closes the help." : "Click to look around. Esc again quits.";
             if (!writeLines(centre - static_cast<float>(freed.size()) * kGlyph / 2, 8 * kLineGap + 34, freed, yellow)) return false;
         }
         if (bigMap) return drawMap(true);
+        if (placesOpen) return drawPlacesPanel();
         if (helpOpen) {
             const char* page = helpPage == 0 ? otw::kHelpText : otw::kHelpMore;
             const float rows = static_cast<float>(1 + std::count(page, page + std::strlen(page), '\n'));
@@ -402,6 +441,7 @@ int main(int argc, char** argv) {
         return (items.empty() || check(strata_submit_primitives(engine, items.data(), static_cast<int32_t>(items.size())), "lamp posts")) &&
                (points.empty() || check(strata_submit_points(engine, points.data(), static_cast<int32_t>(points.size())), "lamps"));
     };
+    auto menuOpen = [&] { return bigMap || placesOpen; };  // a full-screen panel: the labels in the world stay out of it
     auto draw = [&]() -> bool {
         if (signFrames % otw::kNightLooks == 0) {
             night.setSun(otw::sunElevation(light.time_of_day, light.latitude_degrees));
@@ -437,7 +477,7 @@ int main(int argc, char** argv) {
                check(strata_set_point_lights(engine, lamps.data(), static_cast<int32_t>(lamps.size())), "lamp lights") &&
                check(strata_begin_frame(engine, &fd), "begin_frame") &&
                check(strata_submit_primitives(engine, trees.data(), static_cast<int32_t>(trees.size())), "trees") &&
-               drawLamps() && drawSigns() && drawPlaces() && drawBike() && overlay() &&
+               drawLamps() && (menuOpen() || (drawSigns() && drawPlaces())) && drawBike() && overlay() &&
                check(strata_end_frame(engine), "end_frame");
     };
     auto walkableHere = [&](float x, float z) { return stream.walkable(x, z); };
@@ -563,6 +603,29 @@ int main(int argc, char** argv) {
         bigMap = false;
         if (mapMouseWas) holdMouse(true);
     };
+    auto openPlaces = [&] {
+        mapMouseWas = mouseHeld;
+        holdMouse(false);
+        placesOpen = true;
+        helpOpen = helpAtStart = false;
+    };
+    auto closePlaces = [&] {
+        placesOpen = false;
+        if (mapMouseWas) holdMouse(true);
+    };
+    // Goes to a landmark and tells its sentence, as coming to it on foot does.
+    auto goToPlace = [&](size_t i) -> bool {
+        const otw::Place& p = manifest.places[i];
+        if (!goTo(p.east, p.north, walker.yawDeg, walker.pitchDeg)) {
+            say("That place is not on the map");
+            return false;
+        }
+        places.update(manifest.places, stream, walker, false);  // so arriving is not told a second time
+        placeNote.clear();
+        say(otw::wrapped(p.name + ": " + p.sentence, static_cast<size_t>(std::max(20, w - 32)) / static_cast<size_t>(kGlyph)));
+        noteLeft = otw::kPlaceNoteSeconds;
+        return true;
+    };
     auto whereAmI = [&]() -> otw::Spot {
         return {true, static_cast<float>(stream.east(walker.x) - homeEast), static_cast<float>(stream.north(walker.z) - homeNorth), walker.yawDeg, walker.pitchDeg,
                 std::max(0.0f, walker.eyeY - stream.groundAt(walker.x, walker.z)), flying, bike.riding};
@@ -584,7 +647,21 @@ int main(int argc, char** argv) {
             case STRATA_EVENT_KEY_DOWN:
                 if (e.scancode >= 0 && e.scancode < 256) held[e.scancode] = true;
                 if (bigMap) {
+                    const int numbered = otw::placeForKey(e.scancode, manifest.places.size());
                     if (!e.repeat && (e.scancode == kEscape || e.scancode == kM)) closeBigMap();
+                    else if (!e.repeat && numbered >= 0 && goToPlace(static_cast<size_t>(numbered))) closeBigMap();  // the numbers on the map
+                    break;
+                }
+                if (placesOpen) {
+                    const size_t count = manifest.places.size();
+                    const int numbered = otw::placeForKey(e.scancode, count);
+                    if (e.scancode == kDown && count > 0) placeSel = (placeSel + 1) % count;
+                    else if (e.scancode == kUp && count > 0) placeSel = (placeSel + count - 1) % count;
+                    else if (e.repeat) break;
+                    else if (e.scancode == kEscape || e.scancode == kG) closePlaces();
+                    else if (numbered >= 0 || ((e.scancode == kEnter || e.scancode == kSpace) && placeSel < count)) {
+                        if (goToPlace(numbered >= 0 ? static_cast<size_t>(numbered) : placeSel)) closePlaces();
+                    }
                     break;
                 }
                 if (e.scancode == kPageUp) changeSpeed(1);
@@ -622,6 +699,8 @@ int main(int argc, char** argv) {
                         bike.mount(walker);
                         say("On the bike: W pedals, S brakes, A and D steer");
                     }
+                } else if (e.scancode == kG) {
+                    openPlaces();
                 } else if (e.scancode == kM) {
                     if (held[225] || held[229]) {
                         openBigMap();
@@ -686,7 +765,11 @@ int main(int argc, char** argv) {
                 if (e.scancode >= 0 && e.scancode < 256) held[e.scancode] = false;
                 break;
             case STRATA_EVENT_MOUSE_BUTTON_DOWN:
-                if (bigMap) {
+                if (placesOpen) {
+                    const int row = e.button == 1 ? otw::placeRowAt(otw::placesPanel(static_cast<float>(w), static_cast<float>(h), manifest.places),
+                                                                     e.x * mouseScale, e.y * mouseScale) : -1;
+                    if (row >= 0 && goToPlace(static_cast<size_t>(row))) closePlaces();
+                } else if (bigMap) {
                     if (e.button != 1) break;
                     const otw::MapLayout& l = mapLayout(true).layout;
                     const float px = e.x * mouseScale, py = e.y * mouseScale;
@@ -712,8 +795,12 @@ int main(int argc, char** argv) {
                 if (!mouseHeld) {
                     mouseX = e.x * mouseScale;
                     mouseY = e.y * mouseScale;
+                    if (placesOpen) {
+                        const int row = otw::placeRowAt(otw::placesPanel(static_cast<float>(w), static_cast<float>(h), manifest.places), mouseX, mouseY);
+                        if (row >= 0) placeSel = static_cast<size_t>(row);
+                    }
                 }
-                if (mouseHeld && !bigMap) walker.look(e.dx * sensitivity * zoom, (invertLook ? e.dy : -e.dy) * sensitivity * zoom);
+                if (mouseHeld && !bigMap && !placesOpen) walker.look(e.dx * sensitivity * zoom, (invertLook ? e.dy : -e.dy) * sensitivity * zoom);
                 break;
             default: break;
             }
@@ -726,7 +813,7 @@ int main(int argc, char** argv) {
         undoLeft -= dt;
         startUndoLeft -= dt;
         zoom += ((held[kZ] ? 0.3f : 1.0f) - zoom) * std::min(1.0f, dt * 12);
-        const bool still = bigMap;  // nothing moves behind the large map
+        const bool still = bigMap || placesOpen;  // nothing moves behind the large map
         walker.look(still ? 0.0f : ((held[kRight] ? 1.0f : 0.0f) - (held[kLeft] ? 1.0f : 0.0f)) * 90.0f * dt,
                     still ? 0.0f : ((held[kUp] ? 1.0f : 0.0f) - (held[kDown] ? 1.0f : 0.0f)) * 60.0f * dt);
         if (!still && !flying && !bike.riding && held[kSpace]) walker.jump();

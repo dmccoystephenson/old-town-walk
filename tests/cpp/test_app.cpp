@@ -10,6 +10,7 @@
 #include "exe_dir.h"
 #include "map_view.h"
 #include "places.h"
+#include "places_panel.h"
 #include "night.h"
 #include "settings.h"
 #include "streaming.h"
@@ -692,6 +693,23 @@ static void testMap() {
     }
 }
 
+static void testPlacesPanel() {
+    std::vector<otw::Place> places;
+    for (int i = 0; i < 13; ++i) places.push_back({0, 0, "Place " + std::to_string(i + 1), "A sentence long enough to need a second line when the panel is narrow, and a third."});
+    const otw::PlacesPanel wide = otw::placesPanel(1280, 720, places), narrow = otw::placesPanel(500, 720, places);
+    CHECK(wide.count == 13 && wide.columns == 64 && wide.glyph == 16 && wide.x > 0 && wide.x + wide.w <= 1280);
+    CHECK(narrow.columns < wide.columns && narrow.sentenceRows > wide.sentenceRows && narrow.x >= 0 && narrow.x + narrow.w <= 500);
+    CHECK(wide.y + wide.h <= 720 && otw::placesPanel(1280, 400, places).glyph == 12);
+    // A row is found by where it is drawn, and nothing else is a row.
+    for (int i = 0; i < 13; ++i) CHECK(otw::placeRowAt(wide, wide.x + 20, wide.rowsTop + static_cast<float>(i) * wide.rowHeight + 3) == i);
+    CHECK(otw::placeRowAt(wide, wide.x + 20, wide.rowsTop - 1) == -1 && otw::placeRowAt(wide, wide.x - 1, wide.rowsTop + 3) == -1);
+    CHECK(otw::placeRowAt(wide, wide.x + 20, wide.rowsTop + 13 * wide.rowHeight + 1) == -1);
+    // The number keys: 1 to 9, then 0 for the tenth, and none past the last landmark.
+    CHECK(otw::placeForKey(30, 13) == 0 && otw::placeForKey(38, 13) == 8 && otw::placeForKey(39, 13) == 9 && otw::placeForKey(29, 13) == -1 && otw::placeForKey(40, 13) == -1);
+    CHECK(otw::placeForKey(34, 3) == -1 && otw::placeForKey(32, 3) == 2 && otw::placeForKey(39, 9) == -1);
+    CHECK(otw::placeRow(0, "Old Town Square") == "1  Old Town Square" && otw::placeRow(9, "X") == "10 X");
+}
+
 int main(int argc, char** argv) {
     if (argc > 1) tilesDir = argv[1];
     testFindTiles();
@@ -707,6 +725,7 @@ int main(int argc, char** argv) {
     testTravelDirection();
     testHelpFits();
     testMap();
+    testPlacesPanel();
     if (failures) std::fprintf(stderr, "%d failure(s)\n", failures);
     else std::puts("test_app: all checks passed");
     return failures ? 1 : 0;
