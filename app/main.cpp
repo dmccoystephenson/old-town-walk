@@ -5,6 +5,7 @@
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <filesystem>
 #include <fstream>
 #include <map>
@@ -19,6 +20,7 @@
 #include "strata/strata.h"
 #include "tile.h"
 #include "bike_view.h"
+#include "map_view.h"
 #include "place_view.h"
 #include "night_view.h"
 #include "sign_view.h"
@@ -32,7 +34,7 @@ using otw::Clock;
 using otw::Stream;
 double ms(Clock::time_point from) { return otw::msSince(from); }
 
-constexpr int kA = 4, kB = 5, kD = 7, kE = 8, kF = 9, kH = 11, kI = 12, kR = 21, kZ = 29, k9 = 38, k0 = 39, kBackspace = 42, kTab = 43, kMinus = 45, kEquals = 46, kComma = 54, kPeriod = 55, kPageUp = 75, kPageDown = 78, kP = 19, kQ = 20, kSpace = 44, kLeftCtrl = 224, kS = 22, kW = 26, kEscape = 41, kLeftBracket = 47, kRightBracket = 48,
+constexpr int kA = 4, kB = 5, kD = 7, kE = 8, kF = 9, kH = 11, kI = 12, kR = 21, kZ = 29, k9 = 38, k0 = 39, kBackspace = 42, kTab = 43, kMinus = 45, kEquals = 46, kComma = 54, kPeriod = 55, kPageUp = 75, kPageDown = 78, kP = 19, kQ = 20, kSpace = 44, kLeftCtrl = 224, kS = 22, kW = 26, kEscape = 41, kLeftBracket = 47, kRightBracket = 48, kM = 16,
               kRight = 79, kLeft = 80, kDown = 81, kUp = 82;
 
 constexpr float kGlyph = 16, kLineGap = 22;  // HUD text, in pixels
@@ -48,6 +50,7 @@ constexpr const char* kUsage =
     "  --east M --north M start this far from the usual start\n"
     "  --yaw D --pitch D  start facing this way; yaw 0 is north, 90 is east\n"
     "  --time T           time of day, 0 to 1 (default 0.45)\n"
+    "  --map, --big-map   draw the corner map, or the large one, in a --headless render\n"
     "  --settings FILE    keep settings, and where you left off, in FILE (a render reads it too)\n"
     "  --width W --height H  window size\n"
     "  --help             this list\n"
@@ -67,7 +70,7 @@ struct Args {
     float altitude = 60;  // metres above the ground when --fly starts
     float time = 0.45f, yaw = otw::kStartYaw, pitch = 0, radius = 700, walkAhead = 0, east = 0, north = 0, passEast = 0, passNorth = 0;
     int width = 1280, height = 720, bench = 0;
-    bool headless = false, run = false, hud = false, radiusGiven = false;
+    bool headless = false, run = false, hud = false, radiusGiven = false, map = false, bigMap = false;
     bool placed = false;  // a --east, --north, --yaw, --pitch, --fly or --bike: start there, not where the last walk ended
 };
 
@@ -102,7 +105,7 @@ bool parse(int argc, char** argv, Args& a) {
             std::fputs(kUsage, stdout);
             std::exit(0);
         }
-        const bool flag = k == "--bike" || k == "--fly" || k == "--headless" || k == "--run" || k == "--hud";
+        const bool flag = k == "--bike" || k == "--fly" || k == "--headless" || k == "--run" || k == "--hud" || k == "--map" || k == "--big-map";
         if (!flag && k.rfind("--", 0) == 0 && i + 1 >= argc) {
             std::fprintf(stderr, "old-town-walk: %s needs a value (--help lists the options)\n", k.c_str());
             return false;
@@ -130,6 +133,8 @@ bool parse(int argc, char** argv, Args& a) {
         else if (k == "--headless") a.headless = true;
         else if (k == "--run") a.run = true;
         else if (k == "--hud") a.hud = true;
+        else if (k == "--map") a.map = true;
+        else if (k == "--big-map") a.bigMap = true;
         else if (k == "--screenshot") a.screenshot = val();
         else if (k == "--settings") a.settings = val();
         else {
@@ -226,6 +231,14 @@ int main(int argc, char** argv) {
     bool flying = a.fly, hud = a.hud || (!a.headless && saved.panel), invertLook = saved.invertLook, reduceMotion = saved.reduceMotion;
     float flySpeed = saved.flySpeed, walkSpeed = saved.walkSpeed, sensitivity = saved.sensitivity, fov = saved.fov, zoom = 1, fps = 60;
     bool helpOpen = !a.headless, helpAtStart = helpOpen, mouseHeld = false, hurrying = false;
+    int helpPage = 0;  // 0 the keys, 1 the map and what goes with it
+    bool mapOn = a.map || (!a.headless && saved.map), bigMap = a.bigMap, mapMouseWas = false;
+    float mouseX = 0, mouseY = 0;  // the cursor, in drawable pixels, while the large map has it free
+    const float mouseScale = [&] {  // SDL reports the mouse in window points, and the screen is drawn in pixels
+        int dw = 0, dh = 0;
+        strata_get_drawable_size(engine, &dw, &dh);
+        return dw > 0 && a.width > 0 ? static_cast<float>(dw) / static_cast<float>(a.width) : 1.0f;
+    }();
     std::string note;  // a passing message: what just happened, or why it did not
     float noteLeft = 0;
     auto say = [&](const std::string& text) {
@@ -252,6 +265,74 @@ int main(int argc, char** argv) {
             labels.push_back({x, y + static_cast<float>(i) * kLineGap, kGlyph, STRATA_TEXT_SHADOW, {color[0], color[1], color[2], color[3]}, lines[i].c_str()});
         return check(strata_submit_text(engine, labels.data(), static_cast<int32_t>(labels.size())), "text");
     };
+    // The map: the land, its roads, the landmarks, and the arrow that is you. Small in the corner, or large over the view.
+    struct MapCache {
+        int w = 0, h = 0;
+        bool big = false;
+        otw::MapLayout layout;
+        std::vector<otw::MapRect> tiles, roads;
+    } mapCache;
+    const otw::MapLand land = otw::landOf(manifest);
+    auto mapLayout = [&](bool big) -> const MapCache& {
+        if (mapCache.w != w || mapCache.h != h || mapCache.big != big || !mapCache.layout.valid()) {
+            const float side = std::clamp(static_cast<float>(std::min(w, h)) * 0.3f, 150.0f, 300.0f);
+            mapCache.layout = big ? otw::fitMap(land, 16, 40, static_cast<float>(w) - 32, static_cast<float>(h) - 40 - 76)
+                                  : otw::fitMap(land, static_cast<float>(w) - side - 8, 8, side, side);  // top right, clear of the messages along the bottom
+            mapCache.tiles = otw::mapTiles(manifest, mapCache.layout);
+            mapCache.roads = otw::mapRoads(manifest, mapCache.layout, big ? 2.0f : 1.0f);
+            mapCache.w = w;
+            mapCache.h = h;
+            mapCache.big = big;
+        }
+        return mapCache;
+    };
+    // The landmark nearest a screen point on the large map, within a few pixels, or -1.
+    auto landmarkAt = [&](float px, float py) -> int {
+        const otw::MapLayout& l = mapLayout(true).layout;
+        int best = -1;
+        float nearest = 14;
+        for (size_t i = 0; i < manifest.places.size(); ++i) {
+            const float d = std::hypot(l.x(manifest.places[i].east) - px, l.y(manifest.places[i].north) - py);
+            if (d <= nearest) {
+                nearest = d;
+                best = static_cast<int>(i);
+            }
+        }
+        return best;
+    };
+    auto drawMap = [&](bool big) -> bool {
+        const MapCache& m = mapLayout(big);
+        if (!m.layout.valid()) return true;
+        const float dim[4] = {0, 0, 0, 0.6f}, backing[4] = {0, 0, 0, 0.55f}, ground[4] = {0.16f, 0.2f, 0.17f, 1}, road[4] = {0.62f, 0.64f, 0.6f, 1};
+        const float gold[4] = {1, 0.85f, 0.35f, 1}, ink[4] = {0.05f, 0.05f, 0.05f, 1}, you[4] = {1, 0.35f, 0.25f, 1};
+        std::vector<StrataRect> rects;
+        auto add = [&](const otw::MapRect& r, const float color[4]) { rects.push_back({r.x, r.y, r.w, r.h, {color[0], color[1], color[2], color[3]}}); };
+        if (big) rects.push_back({0, 0, static_cast<float>(w), static_cast<float>(h), {dim[0], dim[1], dim[2], dim[3]}});
+        else add({m.layout.left - 4, m.layout.top - 4, m.layout.width + 8, m.layout.height + 8}, backing);
+        for (const otw::MapRect& r : m.tiles) add(r, ground);
+        for (const otw::MapRect& r : m.roads) add(r, road);
+        const float dot = big ? 8.0f : 4.0f;
+        for (const otw::Place& p : manifest.places) add({m.layout.x(p.east) - dot / 2, m.layout.y(p.north) - dot / 2, dot, dot}, gold);
+        const float cx = m.layout.x(stream.east(walker.x)), cy = m.layout.y(stream.north(walker.z)), size = big ? 12.0f : 7.0f;
+        for (const otw::MapRect& r : otw::mapArrow(cx, cy, walker.yawDeg, size + 2)) add(r, ink);
+        for (const otw::MapRect& r : otw::mapArrow(cx, cy, walker.yawDeg, size)) add(r, you);
+        if (!check(strata_submit_rects(engine, rects.data(), static_cast<int32_t>(rects.size())), "map")) return false;
+        if (!big) return true;
+        const float white[4] = {1, 1, 1, 1};
+        const std::string title = "Click a spot to go there. Esc or M closes the map";
+        if (!writeLines(static_cast<float>(w) / 2 - static_cast<float>(title.size()) * kGlyph / 2, 12, title, white)) return false;
+        for (size_t i = 0; i < manifest.places.size(); ++i) {
+            const std::string number = std::to_string(i + 1);
+            const StrataText label{m.layout.x(manifest.places[i].east) + 6, m.layout.y(manifest.places[i].north) - 14, 12, STRATA_TEXT_SHADOW, {gold[0], gold[1], gold[2], 1}, number.c_str()};
+            if (!check(strata_submit_text(engine, &label, 1), "map number")) return false;
+        }
+        const int hover = landmarkAt(mouseX, mouseY);
+        if (hover >= 0) {
+            const std::string name = std::to_string(hover + 1) + "  " + manifest.places[static_cast<size_t>(hover)].name;
+            if (!writeLines(static_cast<float>(w) / 2 - static_cast<float>(name.size()) * kGlyph / 2, static_cast<float>(h) - 74, name, gold)) return false;
+        }
+        return true;
+    };
     auto overlay = [&]() -> bool {
         const float white[4] = {1, 1, 1, 1}, yellow[4] = {1, 0.9f, 0.5f, 1};
         const float centre = static_cast<float>(w) / 2;
@@ -262,14 +343,18 @@ int main(int argc, char** argv) {
         }
         const float noteRows = static_cast<float>(std::count(note.begin(), note.end(), '\n'));
         if (noteLeft > 0 && !writeLines(centre - static_cast<float>(otw::widest(note)) * kGlyph / 2, static_cast<float>(h) - 56 - noteRows * kLineGap, note, yellow)) return false;
-        if (!a.headless && !mouseHeld) {
+        if (!a.headless && !mouseHeld && !bigMap) {
             const std::string freed = helpOpen ? "Click to look around. Esc closes the help." : "Click to look around. Esc again quits.";
             if (!writeLines(centre - static_cast<float>(freed.size()) * kGlyph / 2, 8 * kLineGap + 34, freed, yellow)) return false;
         }
+        if (bigMap) return drawMap(true);
         if (helpOpen) {
-            const StrataRect panel{static_cast<float>(w) - 33 * kGlyph - 24, 8, 33 * kGlyph + 16, 20 * kLineGap + 10, {0, 0, 0, 0.5f}};
-            if (!check(strata_submit_rects(engine, &panel, 1), "help panel") || !writeLines(panel.x + 8, 14, otw::kHelpText, white)) return false;
+            const char* page = helpPage == 0 ? otw::kHelpText : otw::kHelpMore;
+            const float rows = static_cast<float>(1 + std::count(page, page + std::strlen(page), '\n'));
+            const StrataRect panel{static_cast<float>(w) - 33 * kGlyph - 24, 8, 33 * kGlyph + 16, rows * kLineGap + 10, {0, 0, 0, 0.5f}};
+            if (!check(strata_submit_rects(engine, &panel, 1), "help panel") || !writeLines(panel.x + 8, 14, page, white)) return false;
         }
+        if (mapOn && !helpOpen && !drawMap(false)) return false;  // the help takes its corner
         if (!hud) return true;
         const otw::HudState state{flying, otw::shownSpeed(flying, bike, flying ? flySpeed : walkSpeed, hurrying), stream.viewRadius(),
                                   walker.eyeY + walker.hop - stream.groundAt(walker.x, walker.z), walker.yawDeg, fps,
@@ -467,11 +552,22 @@ int main(int argc, char** argv) {
     };
     auto holdMouse = [&](bool hold) { mouseHeld = check(strata_set_relative_mouse_mode(engine, hold ? 1 : 0), "mouse look") && hold; };
     holdMouse(true);
+    // The large map needs the cursor, so it takes the mouse and gives it back, and nothing moves while it is open.
+    auto openBigMap = [&] {
+        mapMouseWas = mouseHeld;
+        holdMouse(false);
+        bigMap = true;
+        helpOpen = helpAtStart = false;
+    };
+    auto closeBigMap = [&] {
+        bigMap = false;
+        if (mapMouseWas) holdMouse(true);
+    };
     auto whereAmI = [&]() -> otw::Spot {
         return {true, static_cast<float>(stream.east(walker.x) - homeEast), static_cast<float>(stream.north(walker.z) - homeNorth), walker.yawDeg, walker.pitchDeg,
                 std::max(0.0f, walker.eyeY - stream.groundAt(walker.x, walker.z)), flying, bike.riding};
     };
-    auto current = [&]() -> otw::Settings { return {flySpeed, walkSpeed, stream.viewRadius(), sensitivity, fov, hud, invertLook, bikeSpeed, reduceMotion, whereAmI()}; };
+    auto current = [&]() -> otw::Settings { return {flySpeed, walkSpeed, stream.viewRadius(), sensitivity, fov, hud, invertLook, bikeSpeed, reduceMotion, mapOn, whereAmI()}; };
     otw::Settings beforeReset;
     float undoLeft = 0;  // seconds a second Backspace still undoes the first
     struct Spot { float x, z, yaw, pitch, eyeY; bool flying, riding; } beforeStart{};
@@ -487,6 +583,10 @@ int main(int argc, char** argv) {
             case STRATA_EVENT_RESIZED: strata_get_drawable_size(engine, &w, &h); break;
             case STRATA_EVENT_KEY_DOWN:
                 if (e.scancode >= 0 && e.scancode < 256) held[e.scancode] = true;
+                if (bigMap) {
+                    if (!e.repeat && (e.scancode == kEscape || e.scancode == kM)) closeBigMap();
+                    break;
+                }
                 if (e.scancode == kPageUp) changeSpeed(1);
                 else if (e.scancode == kPageDown) changeSpeed(-1);
                 else if (e.scancode == kComma || e.scancode == kPeriod) {
@@ -522,8 +622,18 @@ int main(int argc, char** argv) {
                         bike.mount(walker);
                         say("On the bike: W pedals, S brakes, A and D steer");
                     }
+                } else if (e.scancode == kM) {
+                    if (held[225] || held[229]) {
+                        openBigMap();
+                    } else {
+                        mapOn = !mapOn;
+                        say(mapOn ? "Map on: M hides it, Shift+M opens it large" : "Map hidden: M brings it back");
+                    }
                 } else if (e.scancode == kH) {
-                    helpOpen = !helpOpen;
+                    // The keys, then the map's page, then closed.
+                    if (helpOpen && helpPage == 0) helpPage = 1;
+                    else if (helpOpen) helpOpen = false;
+                    else helpOpen = true, helpPage = 0;
                     helpAtStart = false;
                 } else if (e.scancode == kTab) {
                     hud = !hud;
@@ -544,6 +654,7 @@ int main(int argc, char** argv) {
                     fov = use.fov;
                     invertLook = use.invertLook;
                     hud = use.panel;
+                    mapOn = use.map;
                     stream.setLoadRadius(use.viewRadius);
                     say(undoing ? "Your settings are back" : "Settings back to the defaults: Backspace again to undo");
                 } else if (e.scancode == kR && startUndoLeft > 0) {
@@ -575,13 +686,34 @@ int main(int argc, char** argv) {
                 if (e.scancode >= 0 && e.scancode < 256) held[e.scancode] = false;
                 break;
             case STRATA_EVENT_MOUSE_BUTTON_DOWN:
-                if (!mouseHeld) holdMouse(true);
+                if (bigMap) {
+                    if (e.button != 1) break;
+                    const otw::MapLayout& l = mapLayout(true).layout;
+                    const float px = e.x * mouseScale, py = e.y * mouseScale;
+                    const int place = landmarkAt(px, py);
+                    const double east = place >= 0 ? manifest.places[static_cast<size_t>(place)].east : l.east(px);
+                    const double north = place >= 0 ? manifest.places[static_cast<size_t>(place)].north : l.northing(py);
+                    if (l.contains(px, py) || place >= 0) {
+                        if (goTo(east, north, walker.yawDeg, walker.pitchDeg)) closeBigMap();
+                        else say("That is off the map");
+                    } else {
+                        say("That is off the map");
+                    }
+                } else if (!mouseHeld && mapOn && !helpOpen && mapLayout(false).layout.contains(e.x * mouseScale, e.y * mouseScale)) {
+                    openBigMap();  // a click on the corner map opens it large
+                } else if (!mouseHeld) {
+                    holdMouse(true);
+                }
                 break;
             case STRATA_EVENT_MOUSE_WHEEL:
                 if (e.y != 0) changeSpeed(e.y > 0 ? 1 : -1);
                 break;
             case STRATA_EVENT_MOUSE_MOTION:
-                if (mouseHeld) walker.look(e.dx * sensitivity * zoom, (invertLook ? e.dy : -e.dy) * sensitivity * zoom);
+                if (!mouseHeld) {
+                    mouseX = e.x * mouseScale;
+                    mouseY = e.y * mouseScale;
+                }
+                if (mouseHeld && !bigMap) walker.look(e.dx * sensitivity * zoom, (invertLook ? e.dy : -e.dy) * sensitivity * zoom);
                 break;
             default: break;
             }
@@ -594,11 +726,12 @@ int main(int argc, char** argv) {
         undoLeft -= dt;
         startUndoLeft -= dt;
         zoom += ((held[kZ] ? 0.3f : 1.0f) - zoom) * std::min(1.0f, dt * 12);
-        walker.look(((held[kRight] ? 1.0f : 0.0f) - (held[kLeft] ? 1.0f : 0.0f)) * 90.0f * dt,
-                    ((held[kUp] ? 1.0f : 0.0f) - (held[kDown] ? 1.0f : 0.0f)) * 60.0f * dt);
-        if (!flying && !bike.riding && held[kSpace]) walker.jump();
-        const float ahead = (held[kW] ? 1.0f : 0.0f) - (held[kS] ? 1.0f : 0.0f), right = (held[kD] ? 1.0f : 0.0f) - (held[kA] ? 1.0f : 0.0f);
-        const float rise = (held[kE] || held[kSpace] ? 1.0f : 0.0f) - (held[kQ] || held[kLeftCtrl] ? 1.0f : 0.0f);
+        const bool still = bigMap;  // nothing moves behind the large map
+        walker.look(still ? 0.0f : ((held[kRight] ? 1.0f : 0.0f) - (held[kLeft] ? 1.0f : 0.0f)) * 90.0f * dt,
+                    still ? 0.0f : ((held[kUp] ? 1.0f : 0.0f) - (held[kDown] ? 1.0f : 0.0f)) * 60.0f * dt);
+        if (!still && !flying && !bike.riding && held[kSpace]) walker.jump();
+        const float ahead = still ? 0.0f : (held[kW] ? 1.0f : 0.0f) - (held[kS] ? 1.0f : 0.0f), right = still ? 0.0f : (held[kD] ? 1.0f : 0.0f) - (held[kA] ? 1.0f : 0.0f);
+        const float rise = still ? 0.0f : (held[kE] || held[kSpace] ? 1.0f : 0.0f) - (held[kQ] || held[kLeftCtrl] ? 1.0f : 0.0f);
         const bool shift = held[225] || held[229];
         hurrying = shift && (ahead != 0 || right != 0 || (flying && rise != 0));
         stepWalker(ahead, right, shift, dt, rise);

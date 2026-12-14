@@ -8,6 +8,7 @@
 #include "otw.h"
 #include "bike_view.h"
 #include "exe_dir.h"
+#include "map_view.h"
 #include "places.h"
 #include "night.h"
 #include "settings.h"
@@ -201,6 +202,10 @@ static void testWalking() {
             const otw::Settings kept = otw::parseSettings(otw::formatSettings(longest));
             CHECK(kept.reduceMotion && kept.bikeSpeed == otw::kMaxBikeSpeed);
             // The spot where the player left off comes back, and a file from before it has none.
+            CHECK(otw::Settings{}.map && otw::parseSettings("").map && !otw::parseSettings("map 0\n").map);
+            otw::Settings hidden;
+            hidden.map = false;
+            CHECK(!otw::parseSettings(otw::formatSettings(hidden)).map);
             CHECK(!otw::Settings{}.spot.saved && !otw::parseSettings("fly_speed 30\nfov 80\n").spot.saved);
             otw::Settings left = longest;
             left.spot = {true, -1234.56f, 987.65f, 359.9f, -85, 2000, true, true};
@@ -620,6 +625,73 @@ static void testFindTiles() {
     fs::remove_all(top);
 }
 
+// The help pages fit the panel: 20 lines at most, each 33 characters at most.
+static void testHelpFits() {
+    for (const char* page : {otw::kHelpText, otw::kHelpMore}) {
+        int lines = 1;
+        size_t run = 0;
+        for (const char* c = page; *c; ++c) {
+            if (*c == '\n') {
+                ++lines;
+                run = 0;
+            } else {
+                CHECK(++run <= 33);
+            }
+        }
+        CHECK(lines <= 20);
+    }
+}
+
+static void testMap() {
+    otw::Manifest m;
+    m.tileSize = 500;
+    m.tiles = {{10, 20}, {11, 20}, {10, 21}};  // an L: the tile at (11, 21) is missing
+    const otw::MapLand land = otw::landOf(m);
+    CHECK(land.west == 5000 && land.east == 6000 && land.south == 10000 && land.north == 11000);
+    CHECK(otw::landOf(otw::Manifest{}).empty());
+    // 1000 m fitted into a 400 x 200 box is 0.2 px a metre, centred across.
+    const otw::MapLayout l = otw::fitMap(land, 100, 50, 400, 200);
+    CHECK(l.valid() && std::fabs(l.scale - 0.2f) < 1e-6f && std::fabs(l.width - 200) < 0.01f && std::fabs(l.left - 200) < 0.01f && l.top == 50);
+    CHECK(std::fabs(l.x(5000) - 200) < 0.01f && std::fabs(l.y(11000) - 50) < 0.01f && std::fabs(l.x(6000) - 400) < 0.01f && std::fabs(l.y(10000) - 250) < 0.01f);
+    // A click turns back into the spot under it.
+    CHECK(std::fabs(l.east(l.x(5432.5)) - 5432.5) < 0.01 && std::fabs(l.northing(l.y(10321.5)) - 10321.5) < 0.01);
+    CHECK(l.contains(200, 50) && l.contains(399, 249) && !l.contains(199, 100) && !l.contains(400, 100) && !l.valid() == false);
+    CHECK(!otw::fitMap(land, 0, 0, 0, 100).valid() && !otw::fitMap(otw::MapLand{}, 0, 0, 100, 100).valid());
+    CHECK(otw::mapTiles(m, l).size() == 3);
+    // Roads show on the tiles and stay off the missing one.
+    otw::StreetRoad road;
+    road.en = {5100, 10100, 5900, 10100,   5700, 10900, 5900, 10600};  // one on a tile, one across the gap
+    m.streets.roads.push_back(road);
+    otw::StreetRoad bite;
+    bite.en = {5600, 10600, 5900, 10900};  // wholly inside the missing tile
+    m.streets.roads.push_back(bite);
+    const std::vector<otw::MapRect> roads = otw::mapRoads(m, l, 1);
+    CHECK(!roads.empty());
+    bool lowest = false, gap = false;
+    for (const otw::MapRect& r : roads) {
+        lowest = lowest || (std::fabs(r.y - l.y(10100)) < 1.5f && r.w > 100);
+        const float cx = r.x + r.w / 2, cy = r.y + r.h / 2;  // the missing tile: east 5500..6000, north 10500..11000
+        gap = gap || (l.east(cx) > 5600 && l.northing(cy) > 10650);
+    }
+    CHECK(lowest && !gap);
+    CHECK(otw::mapRoads(m, otw::MapLayout{}, 1).empty() && otw::mapRoads(m, l, 0).empty());
+    // The arrow is one filled shape that points where the yaw does.
+    for (float yaw : {0.0f, 90.0f, 225.0f}) {
+        const std::vector<otw::MapRect> arrow = otw::mapArrow(100, 100, yaw, 12);
+        CHECK(!arrow.empty());
+        const float rad = yaw * 3.14159265f / 180.0f;
+        float ahead = -100, behind = -100;  // how far the shape reaches along the heading, and against it
+        for (const otw::MapRect& r : arrow) {
+            for (float x : {r.x, r.x + r.w}) {
+                const float along = (x - 100) * std::sin(rad) + (100 - r.y - 0.5f) * std::cos(rad);
+                ahead = std::max(ahead, along);
+                behind = std::max(behind, -along);
+            }
+        }
+        CHECK(ahead >= 10.5f && ahead < 13.5f && behind > 8.5f && behind < 11 && ahead > behind);  // the tip is 12 ahead and the wings 9.6 behind, to the pixel
+    }
+}
+
 int main(int argc, char** argv) {
     if (argc > 1) tilesDir = argv[1];
     testFindTiles();
@@ -633,6 +705,8 @@ int main(int argc, char** argv) {
     testTreesNear();
     testShownSpeed();
     testTravelDirection();
+    testHelpFits();
+    testMap();
     if (failures) std::fprintf(stderr, "%d failure(s)\n", failures);
     else std::puts("test_app: all checks passed");
     return failures ? 1 : 0;

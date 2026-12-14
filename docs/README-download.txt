@@ -25,11 +25,12 @@ Controls
   E or Space       climb while flying
   Q or Ctrl        descend while flying
   [ and ]          time of day
+  M                show or hide the map; Shift+M opens it large, and a click on it goes there
   R                back to the start; R again straight away goes back to where you were
   P                save a screenshot
   Tab              hide the status panel
   Backspace        put every setting back to its default; press it again straight away to undo
-  H                show or hide the controls
+  H                show the controls; H again shows a second page, then hides them
   Esc              close the controls if they are open, then free the mouse (click to take it
                    back); Esc again quits
 
