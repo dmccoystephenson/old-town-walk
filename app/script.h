@@ -31,7 +31,7 @@ inline int scancodeForName(const std::string& given) {
     if (n.size() == 1 && n[0] >= '1' && n[0] <= '9') return 30 + (n[0] - '1');
     if (n == "0") return 39;
     static const struct { const char* name; int code; } names[] = {
-        {"enter", 40}, {"escape", 41}, {"esc", 41}, {"backspace", 42}, {"tab", 43}, {"space", 44}, {"minus", 45}, {"equals", 46},
+        {"enter", 40}, {"escape", 41}, {"esc", 41}, {"backspace", 42}, {"tab", 43}, {"space", 44}, {"slash", 56}, {"delete", 76}, {"minus", 45}, {"equals", 46},
         {"lbracket", 47}, {"rbracket", 48}, {"comma", 54}, {"period", 55}, {"pageup", 75}, {"pagedown", 78},
         {"right", 79}, {"left", 80}, {"down", 81}, {"up", 82}, {"ctrl", 224}, {"shift", 225}, {"rshift", 229}};
     for (const auto& e : names)
@@ -92,6 +92,8 @@ inline bool parseScript(const std::string& text, std::vector<ScriptStep>& out, s
             for (size_t plus; (plus = s.args[0].find('+', from)) != std::string::npos; from = plus + 1)
                 if (scancodeForName(s.args[0].substr(from, plus - from)) < 0) return fail("unknown key " + s.args[0].substr(from, plus - from));
             if (scancodeForName(s.args[0].substr(from)) < 0) return fail("unknown key " + s.args[0].substr(from));
+        } else if (v == "type") {
+            if (n < 1) return fail("type takes the text to type");
         } else if (v == "click") {
             double d;
             const bool place = n == 2 && s.args[0] == "place" && asNumber(s.args[1], d);

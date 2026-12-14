@@ -1,0 +1,4 @@
+fly_speed 20.00
+bookmark Bookmark 1 near Mountain Avenue|-120.00|80.00|90.0|0.0|1.7|0
+bookmark Bookmark 2 near College Avenue|40.00|200.00|180.0|-5.0|1.7|1
+bookmark Bird's eye|0.00|0.00|45.0|-30.0|90.0|2

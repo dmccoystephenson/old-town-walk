@@ -1,0 +1,36 @@
+# Street search: / opens it, typing narrows the list, Enter puts the player on the street facing along it.
+0 key esc
+0 expect panel none
+0 key slash
+0 expect panel streets
+0 type moun
+0 expect query moun
+10 key backspace
+10 expect query mou
+10 type n
+10 type tain w
+10 expect query mountain w
+# Only a W Mountain Avenue matches; Enter goes there.
+20 key enter
+20 expect panel none
+20 expect status ~ Going to W Mountain Ave
+20 expect from_start_m > 100
+20 expect mode walk
+# A name that is not on the map goes nowhere, and Esc closes.
+40 key slash
+40 type zzzz
+40 key enter
+40 expect panel streets
+40 key esc
+40 expect panel none
+# Typing with the panel closed does nothing, and the movement keys are not typed into the query.
+50 type college
+50 expect query != college
+60 key slash
+60 type college ave
+60 key down
+60 key enter
+# The second result, S College Ave, is stood on and faced along (it runs north-south: here, facing south).
+60 expect street_here ~ College
+60 expect yaw near 180 1
+60 expect status ~ Going to S College Ave

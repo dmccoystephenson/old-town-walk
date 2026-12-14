@@ -1,0 +1,52 @@
+# Bookmarks: the file's two are listed; K opens the panel; S saves here; Enter goes; X deletes and U puts it back.
+0 expect bookmark_count 2
+0 key esc
+0 expect panel none
+0 key k
+0 expect panel bookmarks
+0 key s
+0 expect bookmark_count 3
+0 expect bookmarks ~ Bookmark 3
+0 expect status ~ Saved Bookmark 3
+# Go to the first: Down to its row, Enter.
+10 expect panel_row 3
+10 key down
+10 expect panel_row 0
+10 key down
+10 expect panel_row 1
+10 key enter
+10 expect panel none
+10 expect east near -150 1
+10 expect north near 120 1
+10 expect status ~ Back at Bookmark 1
+# A spot off the map stays where it is, and says so.
+20 key k
+20 key down
+20 key down
+20 key enter
+20 expect panel bookmarks
+20 expect status ~ not on the map
+# Delete the one off the map: its Undo row shows, U puts it back where it was.
+30 key x
+30 expect bookmark_count 2
+30 expect undo_row true
+30 expect status ~ Deleted Far away
+30 key u
+30 expect bookmark_count 3
+30 expect undo_row false
+30 expect bookmarks ~ Far away
+# Delete, then close the panel: the delete stands, and reopening has no Undo.
+40 key x
+40 expect bookmark_count 2
+40 key esc
+40 expect panel none
+40 key k
+40 expect undo_row false
+40 key u
+40 expect bookmark_count 2
+# K closes it too, and the Save row is not deletable.
+50 key k
+50 expect panel none
+50 key k
+50 key delete
+50 expect bookmark_count 2

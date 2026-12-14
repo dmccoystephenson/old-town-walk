@@ -16,6 +16,7 @@
 #include "script.h"
 #include "night.h"
 #include "settings.h"
+#include "spot_panels.h"
 #include "streaming.h"
 #include "tile.h"
 #include "walker.h"
@@ -774,6 +775,201 @@ static void testScript() {
     CHECK(otw::expectHolds("100.4", {"near", "100", "0.5"}) && !otw::expectHolds("101", {"near", "100", "0.5"}));
 }
 
+// A small map: tile (0,0) only, so a street whose roads lie elsewhere is not on it.
+static otw::Manifest searchMap() {
+    otw::Manifest m;
+    CHECK(otw::parseManifest("old-town-walk-manifest 1\ntile_size 500\ntile 0 0 3 abc\n"
+                             "street 0 Linden St\nstreet 1 E Mountain Ave\nstreet 2 W Mountain Ave\nstreet 3 Mountain Vista Dr\nstreet 4 College Ave\n"
+                             "road 0 0 0 100 0\nroad 0 100 0 200 0\nroad 1 50 40 50 -40\nroad 2 300 100 400 100\nroad 3 2600 10 2700 10\n"
+                             "road 4 10 10 10 90\nroad 4 10 90 10 400\n", "x", m));
+    return m;
+}
+
+static void testStreetSearch() {
+    const otw::Manifest m = searchMap();
+    auto names = [&](const std::string& q) {
+        std::string out;
+        for (const otw::StreetHit& h : otw::findStreets(m, q)) out += (out.empty() ? "" : ", ") + h.name;
+        return out;
+    };
+    CHECK(names("") == "" && names("   ") == "");
+    CHECK(names("mountain") == "E Mountain Ave, W Mountain Ave");  // Mountain Vista Dr has no road on the map
+    CHECK(names("MOUNTAIN av") == "E Mountain Ave, W Mountain Ave");
+    CHECK(names("college ave") == "College Ave");
+    CHECK(names("ave college") == "College Ave");  // any order
+    CHECK(names("ountain") == "");                  // each word has to begin a word of the name
+    CHECK(names("l") == "Linden St");
+    CHECK(names("zzz") == "");
+    CHECK(otw::findStreets(m, "ave", 2).size() == 2);
+
+    // Standing on the street nearest the player, facing along it.
+    otw::StreetSpot spot;
+    CHECK(otw::streetSpotNear(m, 0, 95, 5, spot));
+    CHECK(spot.east == 100 && spot.north == 0 && std::fabs(spot.yaw - 90) < 0.01f);  // Linden runs east
+    CHECK(otw::streetSpotNear(m, 0, 5, 5, spot) && spot.east == 0 && std::fabs(spot.yaw - 90) < 0.01f);
+    CHECK(otw::streetSpotNear(m, 1, 0, 0, spot) && spot.east == 50 && spot.north == 40 && std::fabs(spot.yaw - 180) < 0.01f);  // runs south
+    CHECK(otw::streetSpotNear(m, 4, 10, 380, spot) && spot.north == 400 && std::fabs(spot.yaw) < 0.01f);  // last point, facing as the road ends: north
+    CHECK(!otw::streetSpotNear(m, 3, 0, 0, spot));  // off the map
+    CHECK(!otw::streetSpotNear(m, 9, 0, 0, spot));  // no such street
+
+    std::string q;
+    otw::addToQuery(q, "Mt. Ave<>/");
+    CHECK(q == "Mt. Ave");
+    otw::addToQuery(q, std::string(60, 'a').c_str());
+    CHECK(q.size() == otw::kMaxQuery);
+}
+
+static void testBookmarkList() {
+    otw::BookmarkList list;
+    otw::Bookmark a, b, c;
+    a.name = "A";
+    b.name = "B";
+    c.name = "C";
+    CHECK(list.add(a) && list.add(b) && list.add(c) && list.items().size() == 3);
+    list.remove(1);
+    CHECK(list.items().size() == 2 && list.canUndo() && list.deleted() == b);
+    CHECK(list.undo() && list.items().size() == 3 && list.items()[1] == b && !list.canUndo());  // back where it was
+    CHECK(!list.undo());
+    list.remove(0);
+    CHECK(list.add(a) && !list.canUndo());  // saving settles the delete
+    list.remove(2);
+    list.settle();
+    CHECK(!list.undo() && list.items().size() == 2);  // the panel closed: the delete stands
+
+    // The cap: 20, and an Undo that no longer fits is refused.
+    otw::BookmarkList full;
+    for (size_t i = 0; i < otw::kMaxBookmarks; ++i) CHECK(full.add(a));
+    CHECK(full.full() && !full.add(a) && full.items().size() == otw::kMaxBookmarks);
+    full.remove(0);
+    CHECK(full.add(b) && full.full() && !full.canUndo());
+    full.remove(3);
+    CHECK(full.add(c) && !full.undo());
+
+    // Names: the browser's "near <street>", a number no bookmark carries, and a clean name.
+    CHECK(otw::bookmarkName({}, "Mountain Avenue") == "Bookmark 1 near Mountain Avenue");
+    CHECK(otw::bookmarkName({}, "") == "Bookmark 1");
+    std::vector<otw::Bookmark> two(2);
+    two[0].name = "Bookmark 1";
+    two[1].name = "Bookmark 3";
+    CHECK(otw::bookmarkName(two, "") == "Bookmark 2" || otw::bookmarkName(two, "") == "Bookmark 4");
+    CHECK(otw::bookmarkName(two, "") != two[0].name && otw::bookmarkName(two, "") != two[1].name);
+    CHECK(otw::cleanBookmarkName("  a  |b\n\tc  ") == "a b c");
+    CHECK(otw::cleanBookmarkName(std::string(100, 'x')).size() == otw::kMaxBookmarkName);
+    CHECK(otw::cleanBookmarkName(" | ").empty());
+}
+
+static void testBookmarkSettings() {
+    otw::Settings s;
+    s.fov = 90;
+    s.spot = {true, 12.5f, -30.25f, 100, 5, 0, false, false};
+    otw::Bookmark a{"Bookmark 1 near Linden St", 100.5f, -20.25f, 225, -10, 1.7f, 0};
+    otw::Bookmark b{"Up high", -300, 450, 10, 40, 80, 2};
+    s.bookmarks = {a, b};
+    const std::string text = otw::formatSettings(s);
+    const otw::Settings back = otw::parseSettings(text);
+    CHECK(back.bookmarks.size() == 2 && back.bookmarks[0] == a && back.bookmarks[1] == b);  // the round trip, in order
+    CHECK(back.fov == 90 && back.spot.saved && back.spot.east == 12.5f);                    // the numbers still come through
+    CHECK(otw::formatSettings(back) == text);
+
+    // An older file, with no bookmarks, still loads and has none.
+    const otw::Settings old = otw::parseSettings("fly_speed 33.00\nwalk_speed 2.00\nfov 80\nspot_saved 1\nspot_east 5.00\n");
+    CHECK(old.bookmarks.empty() && old.flySpeed == 33 && old.fov == 80 && old.spot.saved && old.spot.east == 5);
+    CHECK(otw::parseSettings("").bookmarks.empty());
+
+    // Bad lines are skipped, good ones kept, values held to their ranges, and a file never holds more than the cap.
+    const otw::Settings odd = otw::parseSettings("bookmark nothing here\nbookmark |1|2|3|4|5|0\nbookmark Far|99999999|-99999999|900|99|-5|7\n"
+                                                 "bookmark Bad|x|2|3|4|5|0\nbookmark Nan|nan|2|3|4|5|0\nfov 77\nbookmark Fine|1|2|3|4|5|1\n");
+    CHECK(odd.fov == 77 && odd.bookmarks.size() == 2);
+    CHECK(odd.bookmarks[0].name == "Far" && odd.bookmarks[0].east == otw::kBookmarkLimit && odd.bookmarks[0].north == -otw::kBookmarkLimit &&
+          odd.bookmarks[0].yaw == 360 && odd.bookmarks[0].pitch == 85 && odd.bookmarks[0].height == 0 && odd.bookmarks[0].mode == 2);
+    CHECK(odd.bookmarks[1].name == "Fine" && odd.bookmarks[1].mode == 1);
+    std::string many;
+    for (int i = 0; i < 30; ++i) many += "bookmark Spot " + std::to_string(i) + "|1|2|3|4|5|0\n";
+    CHECK(otw::parseSettings(many).bookmarks.size() == otw::kMaxBookmarks);
+
+    // An older build reads a newer file: it ignores the bookmark lines and still gets the numbers. Its loop is "name value".
+    otw::Settings fromNew = otw::parseSettings("fly_speed 44.00\nbookmark 5th Street|1|2|3|4|5|0\nfov 60\n");
+    CHECK(fromNew.flySpeed == 44 && fromNew.fov == 60 && fromNew.bookmarks.size() == 1 && fromNew.bookmarks[0].name == "5th Street");
+}
+
+static void testSpotPanels() {
+    const otw::Manifest m = searchMap();
+    otw::SpotPanels p;
+    CHECK(p.open() == otw::PanelKind::None);
+
+    // Street search: type, choose, go.
+    p.openStreets(&m);
+    CHECK(p.open() == otw::PanelKind::Streets && p.rows().size() == 1 && p.rows()[0].kind == otw::PanelRow::Message);
+    p.text("moun");
+    CHECK(p.rows().size() == 2 && p.rows()[0].text == "E Mountain Ave" && p.title() == "Street: moun_");
+    p.text("/");  // the key that opened the panel is not a letter
+    CHECK(p.query() == "moun");
+    p.text("tain w");
+    CHECK(p.rows().size() == 1 && p.rows()[0].text == "W Mountain Ave");
+    otw::PanelAction act = p.key(otw::kKeyEnter, false);
+    CHECK(act.kind == otw::PanelAction::GoStreet && act.street == 2 && act.name == "W Mountain Ave");
+    for (int i = 0; i < 2; ++i) p.key(otw::kKeyBackspace, true);  // backspace repeats
+    CHECK(p.query() == "mountain" && p.rows().size() == 2);
+    CHECK(p.key(otw::kKeyDown, false).kind == otw::PanelAction::None && p.selected() == 1);
+    CHECK(p.key(otw::kKeyEnter, false).street == 2);
+    p.key(otw::kKeyDown, false);
+    CHECK(p.selected() == 0);  // wraps
+    p.setQuery("zzz");
+    CHECK(p.key(otw::kKeyEnter, false).kind == otw::PanelAction::None && p.rows()[0].text == "No street on the map has that name");
+    // A click on a result row goes there.
+    p.setQuery("college");
+    const otw::ListPanel lp = otw::listPanel(800, 600, p.roomFor());
+    act = p.click(lp.x + 20, lp.rowsTop + 3, 800, 600);
+    CHECK(act.kind == otw::PanelAction::GoStreet && act.street == 4);
+    CHECK(p.click(lp.x + 20, lp.rowsTop + 3 * lp.rowHeight, 800, 600).kind == otw::PanelAction::None);  // no row there
+    CHECK(p.key(otw::kKeyEscape, false).kind == otw::PanelAction::Close && p.open() == otw::PanelKind::None);
+    p.text("x");
+    CHECK(p.query() == "college");  // closed: typing goes nowhere
+
+    // Bookmarks: save, go, delete and undo, by key and by click.
+    p.openBookmarks();
+    CHECK(p.rows().size() == 1 && p.rows()[0].kind == otw::PanelRow::Save && p.title() == "Bookmarks: 0 of 20");
+    CHECK(p.key(otw::kKeyEnter, false).kind == otw::PanelAction::Save);
+    otw::Bookmark one{"One", 1, 2, 3, 4, 5, 0}, two{"Two", 6, 7, 8, 9, 10, 1};
+    CHECK(p.save(one) && p.save(two) && p.rows().size() == 3 && p.selected() == 2);
+    CHECK(p.key(otw::kKeyEnter, false).kind == otw::PanelAction::GoBookmark);
+    act = p.key(otw::kKeyEnter, false);
+    CHECK(act.index == 1 && act.name == "Two");
+    act = p.key(otw::kKeyX, false);  // delete the chosen one
+    CHECK(act.kind == otw::PanelAction::Deleted && act.name == "Two" && p.bookmarks().items().size() == 1);
+    CHECK(p.rows().back().kind == otw::PanelRow::Undo && p.rows().back().text == "Undo: put back Two");
+    act = p.key(otw::kKeyU, false);
+    CHECK(act.kind == otw::PanelAction::Undone && p.bookmarks().items().size() == 2 && p.bookmarks().items()[1] == two);
+    CHECK(p.rows().back().kind == otw::PanelRow::Go);  // the Undo row is gone
+    CHECK(p.key(otw::kKeyU, false).kind == otw::PanelAction::None);
+    CHECK(p.key(otw::kKeyS, false).kind == otw::PanelAction::Save);
+    // Deleting the Save row, or with nothing chosen, does nothing.
+    const otw::ListPanel hp = otw::listPanel(800, 600, p.roomFor());
+    p.hover(hp.x + 10, hp.rowsTop + 2, 800, 600);  // the Save row
+    CHECK(p.selected() == 0 && p.key(otw::kKeyDelete, false).kind == otw::PanelAction::None && p.bookmarks().items().size() == 2);
+    // The x strip at the right of a row deletes; the rest of the row goes.
+    const otw::ListPanel bp = otw::listPanel(800, 600, p.roomFor());
+    act = p.click(bp.x + bp.w - bp.glyph, bp.rowsTop + bp.rowHeight + 2, 800, 600);
+    CHECK(act.kind == otw::PanelAction::Deleted && act.name == "One" && p.bookmarks().items().size() == 1);
+    const otw::ListPanel up = otw::listPanel(800, 600, p.roomFor());
+    act = p.click(up.x + up.w / 2, up.rowsTop + 2 * up.rowHeight + 2, 800, 600);  // the Undo row, below Save and "Two"
+    CHECK(act.kind == otw::PanelAction::Undone && p.bookmarks().items()[0] == one);
+    act = p.click(up.x + up.w / 2, up.rowsTop + up.rowHeight + 2, 800, 600);
+    CHECK(act.kind == otw::PanelAction::GoBookmark && act.index == 0);
+    // Closing settles a delete: reopening has no Undo row.
+    p.key(otw::kKeyX, false);
+    CHECK(p.rows().back().kind == otw::PanelRow::Undo || p.bookmarks().items().size() == 2);
+    p.key(otw::kKeyEscape, false);
+    p.openBookmarks();
+    CHECK(p.rows().back().kind != otw::PanelRow::Undo);
+    CHECK(p.key(otw::kKeyK, false).kind == otw::PanelAction::Close);
+    // The cap: the Save row says so and saves nothing.
+    p.openBookmarks();
+    while (!p.bookmarks().full()) p.save(one);
+    CHECK(p.key(otw::kKeyS, false).kind == otw::PanelAction::Full && !p.save(one));
+    CHECK(p.title() == "Bookmarks: 20 of 20");
+}
+
 int main(int argc, char** argv) {
     if (argc > 1) tilesDir = argv[1];
     testFindTiles();
@@ -793,6 +989,10 @@ int main(int argc, char** argv) {
     testTimePresets();
     testPlacesPanel();
     testScript();
+    testStreetSearch();
+    testBookmarkList();
+    testBookmarkSettings();
+    testSpotPanels();
     if (failures) std::fprintf(stderr, "%d failure(s)\n", failures);
     else std::puts("test_app: all checks passed");
     return failures ? 1 : 0;
