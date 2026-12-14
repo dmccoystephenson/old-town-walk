@@ -55,6 +55,7 @@ constexpr const char* kHelpMore =
     "M          map on / off\n"
     "Shift+M    big map: click to go\n"
     "G          list the landmarks\n"
+    "1 2 3 4    dawn noon dusk night\n"
     "\n"
     "H          hide this help\n"
     "Esc        hide help, free mouse";
@@ -130,6 +131,25 @@ inline float frameStep(float elapsed) { return std::min(elapsed, 0.25f); }
 
 inline float stepFov(float fov, int steps) {
     return std::clamp(fov + static_cast<float>(steps) * kFovStep, kMinFov, kMaxFov);
+}
+
+// Keys 1 to 4 set the time of day to one of these (a fraction of the day: 0 midnight, 0.5 noon).
+struct TimePreset {
+    const char* name;
+    float time;
+};
+constexpr TimePreset kTimePresets[4] = {{"Dawn", 0.27f}, {"Noon", 0.5f}, {"Dusk", 0.74f}, {"Night", 0.92f}};
+
+// The preset a key means, or -1. The keys are USB HID scancodes, where 1 to 4 are 30 to 33.
+inline int timePresetForKey(int scancode) { return scancode >= 30 && scancode <= 33 ? scancode - 30 : -1; }
+
+// "Dusk, 17:46": what the message says after a preset.
+inline std::string timePresetText(int preset) {
+    const TimePreset& p = kTimePresets[std::clamp(preset, 0, 3)];
+    const int minutes = static_cast<int>(p.time * 1440.0f + 0.5f) % 1440;
+    char text[40];
+    std::snprintf(text, sizeof text, "%s, %02d:%02d", p.name, minutes / 60, minutes % 60);
+    return text;
 }
 
 // Yaw 0 faces north, 90 east.
