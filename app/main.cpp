@@ -243,7 +243,7 @@ int main(int argc, char** argv) {
         const float noteRows = static_cast<float>(std::count(note.begin(), note.end(), '\n'));
         if (noteLeft > 0 && !writeLines(centre - static_cast<float>(otw::widest(note)) * kGlyph / 2, static_cast<float>(h) - 56 - noteRows * kLineGap, note, yellow)) return false;
         if (!a.headless && !mouseHeld) {
-            const std::string freed = "Click to look around. Esc again quits.";
+            const std::string freed = helpOpen ? "Click to look around. Esc closes the help." : "Click to look around. Esc again quits.";
             if (!writeLines(centre - static_cast<float>(freed.size()) * kGlyph / 2, 8 * kLineGap + 34, freed, yellow)) return false;
         }
         if (helpOpen) {
