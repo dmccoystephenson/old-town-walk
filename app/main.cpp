@@ -1,6 +1,7 @@
 // old-town-walk: walk or fly a streamed map of Old Town Fort Collins.
 // `old-town-walk --help` lists the options, and H in the window lists the controls.
 #include <algorithm>
+#include <numeric>
 #include <chrono>
 #include <cmath>
 #include <cstdio>
@@ -21,6 +22,7 @@
 #include "streaming.h"
 #include "strata/strata.h"
 #include "tile.h"
+#include "tile_reader.h"
 #include "bike_view.h"
 #include "map_view.h"
 #include "guided_walk.h"
@@ -65,11 +67,13 @@ constexpr const char* kUsage =
     "  --help             this list\n"
     "\n"
     "Rendering without a window:\n"
+    "  --cascades N       shadow cascades, 0 to 4 (default 4; 0 turns shadows off, for timing the rest)\n"
+    "  --sync-tiles       read tiles on the frame thread, as before (to compare with --bench-walk)\n"
+    "  --bench N          after a --headless render, time N frames turning once round (--bench-walk also walks ahead) and print frame stats\n"
     "  --headless         render and exit; saved settings are ignored\n"
     "  --screenshot FILE  write the frame to a PNG; --hud draws the status panel on it\n"
     "  --walk-ahead S     walk forward first, --run to run\n"
     "  --pass-east M --pass-north M  move in a straight line; fails if no tile unloaded\n"
-    "  --bench FRAMES     time a full turn\n"
     "\n"
     "Scripted input, for tests (docs/scripted-input.md):\n"
     "  --script FILE      play key presses and clicks from FILE into the real event loop with no window,\n"
@@ -82,10 +86,11 @@ struct Args {
     bool bike = false, fly = false;
     float altitude = 60;  // metres above the ground when --fly starts
     float time = 0.45f, yaw = otw::kStartYaw, pitch = 0, radius = 700, walkAhead = 0, east = 0, north = 0, passEast = 0, passNorth = 0;
-    int width = 1280, height = 720, bench = 0;
+    int width = 1280, height = 720, bench = 0, cascades = 4;
     bool headless = false, run = false, hud = false, radiusGiven = false, map = false, bigMap = false, placesPanel = false, guided = false, bookmarksPanel = false;
     std::string streetQuery;  // a street search to draw in a render
     bool streetsPanel = false;
+    bool benchWalk = false, syncTiles = false;
     bool placed = false;  // a --east, --north, --yaw, --pitch, --fly or --bike: start there, not where the last walk ended
 };
 
@@ -120,7 +125,7 @@ bool parse(int argc, char** argv, Args& a) {
             std::fputs(kUsage, stdout);
             std::exit(0);
         }
-        const bool flag = k == "--bike" || k == "--fly" || k == "--headless" || k == "--run" || k == "--hud" || k == "--map" || k == "--big-map" || k == "--places" || k == "--guided" || k == "--bookmarks";
+        const bool flag = k == "--bike" || k == "--fly" || k == "--headless" || k == "--run" || k == "--hud" || k == "--map" || k == "--big-map" || k == "--places" || k == "--guided" || k == "--bookmarks" || k == "--bench-walk" || k == "--sync-tiles";
         if (!flag && k.rfind("--", 0) == 0 && i + 1 >= argc) {
             std::fprintf(stderr, "old-town-walk: %s needs a value (--help lists the options)\n", k.c_str());
             return false;
@@ -144,7 +149,10 @@ bool parse(int argc, char** argv, Args& a) {
         else if (k == "--walk-ahead") a.walkAhead = static_cast<float>(std::atof(val()));
         else if (k == "--width") a.width = std::atoi(val());
         else if (k == "--height") a.height = std::atoi(val());
+        else if (k == "--cascades") a.cascades = std::clamp(std::atoi(val()), 0, 4);
         else if (k == "--bench") a.bench = std::atoi(val());
+        else if (k == "--bench-walk") a.benchWalk = true;
+        else if (k == "--sync-tiles") a.syncTiles = true;
         else if (k == "--headless") a.headless = true;
         else if (k == "--run") a.run = true;
         else if (k == "--hud") a.hud = true;
@@ -240,8 +248,12 @@ int main(int argc, char** argv) {
     otw::StreamConfig config;
     config.loadRadius = a.radius;
     config.unloadRadius = a.radius + 200;
+    // Tiles are read on a worker thread once the walk begins. Until then (the first screen, a jump, a headless render) the
+    // ground has to be there when update returns, so the read happens on the spot.
+    otw::TileReader reader(manifest);
+    bool blockingReads = true;
     Stream stream(engine, manifest, origin, config, [&](otw::TileKey k, otw::Tile& t, std::string* why) {
-        return otw::loadTile(manifest.path(k), t, why) ? otw::TileFetch::Ready : otw::TileFetch::Failed;
+        return reader.fetch(k, t, why, blockingReads);
     });
 
     otw::Walker walker;
@@ -259,7 +271,7 @@ int main(int argc, char** argv) {
     strata_lighting_defaults(STRATA_LIGHTING_SUN, &light);
     light.latitude_degrees = static_cast<float>(manifest.latitude);
     light.time_of_day = a.time;
-    light.cascade_count = 4;
+    light.cascade_count = a.cascades;
     light.shadow_map_size = 2048;
     light.shadow_distance = 300.0f;
     light.split_lambda = 0.8f;
@@ -653,12 +665,39 @@ int main(int argc, char** argv) {
             }
         }
         if (ok && a.bench > 0) {
+            // Each frame does what the window's loop does: move, stream one tile at most, build the frame.
+            blockingReads = a.syncTiles || !a.benchWalk;
+            std::vector<double> frame, update, cpu;
+            double draws = 0, instances = 0, shadow = 0, opaque = 0;
             const auto t0 = Clock::now();
             for (int i = 0; ok && i < a.bench; ++i) {
+                const auto f0 = Clock::now();
                 walker.look(360.0f / static_cast<float>(a.bench), 0);
-                ok = draw();
+                if (a.benchWalk) stepWalker(1, 0, a.run, 0.2f);  // a long stride a frame, so a short run crosses several tiles
+                ok = stream.update(walker.x, walker.z, 1);
+                update.push_back(ms(f0));
+                ok = ok && draw();
+                StrataFrameStats fs{};
+                strata_get_frame_stats(engine, &fs);
+                draws += fs.draw_calls;
+                instances += fs.instances;
+                shadow += fs.cpu_ms_shadow;
+                opaque += fs.cpu_ms_opaque;
+                cpu.push_back(fs.cpu_ms_frame);
+                frame.push_back(ms(f0));
             }
-            std::printf("bench: %.1f ms a frame over %d frames, a full turn\n", ms(t0) / a.bench, a.bench);
+            auto pct = [](std::vector<double> v, double q) {
+                if (v.empty()) return 0.0;
+                std::sort(v.begin(), v.end());
+                return v[std::min(v.size() - 1, static_cast<size_t>(q * static_cast<double>(v.size())))];
+            };
+            auto mean = [](const std::vector<double>& v) { return v.empty() ? 0.0 : std::accumulate(v.begin(), v.end(), 0.0) / static_cast<double>(v.size()); };
+            const double n = a.bench;
+            std::printf("bench: %.1f ms a frame over %d frames, a full turn%s\n", ms(t0) / n, a.bench, a.benchWalk ? " walking ahead" : "");
+            std::printf("bench: frame ms mean %.2f p50 %.2f p95 %.2f max %.2f; stream+move mean %.2f max %.2f; Strata end_frame cpu mean %.2f p95 %.2f "
+                        "(shadow %.2f, opaque %.2f); %.0f draw calls and %.0f instances a frame; %d loads, %d unloads, worst load %.1f ms\n",
+                        mean(frame), pct(frame, 0.5), pct(frame, 0.95), pct(frame, 1.0), mean(update), pct(update, 1.0), mean(cpu), pct(cpu, 0.95),
+                        shadow / n, opaque / n, draws / n, instances / n, stream.loads(), stream.unloads(), stream.worstLoadMs());
         }
         if (ok && !a.screenshot.empty()) ok = draw() && check(strata_save_screenshot_png(engine, a.screenshot.c_str()), "screenshot");
         StrataFrameStats st{};
@@ -673,6 +712,7 @@ int main(int argc, char** argv) {
         return ok ? 0 : 1;
     }
 
+    blockingReads = a.syncTiles;
     std::puts("H shows the controls");
     bool running = ok;
     // Sets the player down at a spot (UTM) with the map around it loaded, clear of any building. False off the map.
@@ -686,7 +726,9 @@ int main(int argc, char** argv) {
         walker.pitchDeg = pitch;
         walker.hop = walker.hopSpeed = 0;
         flying = false;
+        blockingReads = true;
         stream.update(x, z, 1000);  // all of it now, so the ground is there to stand on
+        blockingReads = a.syncTiles;
         walker.clearOfBuildings(stream.solids(), walkableHere);
         walker.eyeY = stream.groundAt(walker.x, walker.z) + otw::kEyeHeight;
         return true;
@@ -1105,7 +1147,9 @@ int main(int argc, char** argv) {
                     walker.pitchDeg = beforeStart.pitch;
                     walker.eyeY = beforeStart.eyeY;
                     walker.hop = walker.hopSpeed = 0;
+                    blockingReads = true;
                     stream.update(walker.x, walker.z, 1000);  // the start may be far from here
+                    blockingReads = a.syncTiles;
                     flying = beforeStart.flying;
                     if (beforeStart.riding) bike.mount(walker);
                     say("Back where you were");
