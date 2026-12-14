@@ -194,6 +194,7 @@ int main(int argc, char** argv) {
     const float homeYaw = a.yaw, homePitch = a.pitch;
     const double resetEast = homeEast + a.east, resetNorth = homeNorth + a.north;  // where R goes
     const otw::Spot& left = saved.spot;
+    bool resumed = false;  // said once the window is up, or the player is left wondering why this is not the usual start
     if (useSaved && !a.placed && left.saved && manifest.has({static_cast<int>(std::floor((homeEast + left.east) / manifest.tileSize)),
                                                                 static_cast<int>(std::floor((homeNorth + left.north) / manifest.tileSize))})) {
         startEast = homeEast + left.east;
@@ -203,6 +204,7 @@ int main(int argc, char** argv) {
         a.fly = left.flying;
         a.bike = left.riding && !left.flying;
         if (left.flying) a.altitude = std::max(left.height, otw::kFlyClearance);
+        resumed = true;
     }
     const otw::TileKey origin{static_cast<int>(std::floor(startEast / manifest.tileSize)),
                                 static_cast<int>(std::floor(startNorth / manifest.tileSize))};
@@ -255,6 +257,10 @@ int main(int argc, char** argv) {
         note = text;
         noteLeft = 3;
     };
+    if (resumed && !a.headless) {
+        say("Continuing where you left off. R goes to the usual start");
+        noteLeft = 6;
+    }
     // One StrataText a line, because a '\n' inside one leaves no gap between lines.
     otw::SignView signs;
     otw::PlaceView places;
