@@ -802,7 +802,7 @@ static void testUiScale() {
                     want.statusRows = 8;
                     want.helpCols = otw::longestLine(page);
                     want.helpRows = otw::lineCount(page);
-                    want.walkChars = 28;  // "Next: Linden Hotel, 120 m"
+                    want.walkChars = 50;  // a long landmark name
                     want.hintChars = 41;
                     const otw::HudLayout l = otw::hudLayout(size[0], size[1], scale, want);
                     const otw::Rect* panels[] = {&l.status, &l.walk, &l.help, &l.minimap, &l.hint};

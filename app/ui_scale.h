@@ -155,7 +155,7 @@ inline HudLayout hudLayout(int width, int height, float scale, const HudWants& w
     float leftBottom = l.status.empty() ? margin : l.status.bottom();
     if (want.walk) {
         const float top = l.status.empty() ? margin : l.status.bottom() + margin;
-        const float room = (right.empty() || top >= right.bottom() ? W : right.x - margin) - margin;
+        const float room = (right.empty() || top >= right.bottom() ? W - margin : right.x - margin) - margin;
         const float arrow = std::round(44 * scale);
         l.walkCols = static_cast<size_t>(std::max(1.0f, std::floor((room - arrow - m.pad) / m.glyph)));
         const size_t chars = std::min(want.walkChars, l.walkCols);
@@ -169,7 +169,7 @@ inline HudLayout hudLayout(int width, int height, float scale, const HudWants& w
     // too little room (a big help panel in a small window); dropped when there is no room below either.
     if (want.hintChars > 0) {
         float top = leftBottom + margin;
-        float room = (right.empty() || top >= right.bottom() ? W : right.x - margin) - margin;
+        float room = (right.empty() || top >= right.bottom() ? W - margin : right.x - margin) - margin;
         if (m.cols(room) < 24 && !right.empty()) {
             top = std::max(top, right.bottom() + margin);
             room = W - 2 * margin;
