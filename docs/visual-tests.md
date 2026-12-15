@@ -1,7 +1,7 @@
 # Visual regression tests
 
-Eight fixed views are rendered headless (640x360, and 1920x1080 for one) and compared with the screenshots in `tests/golden/`:
-`street_noon`, `street_dusk_lamps`, `from_the_air`, `large_map`, `places_panel`, `guided_walk_panel`, `small_window_help` (the help page in a small window, where it takes the status panel's place) and `full_hd_hud` (the same HUD at 1920x1080, where the text is larger).
+Nine fixed views are rendered headless (640x360, and 1920x1080 for one) and compared with the screenshots in `tests/golden/`:
+`street_noon`, `street_dusk_lamps`, `from_the_air`, `large_map`, `places_panel`, `guided_walk_panel`, `small_window_help` (the help page in a small window, where it takes the status panel's place) and `help_page_two` (the second help page at the default window size, with the street and place signs hidden so none runs under the text) and `full_hd_hud` (the same HUD at 1920x1080, where the text is larger).
 Each is a ctest test named `golden_NAME` (`ctest --test-dir build/app -R golden`).
 
 A pixel counts as different when any colour channel is off by more than 24 (of 255). A view passes while at most 2% of

@@ -180,6 +180,7 @@ if(OTW_GOLDEN_PYTHON)
     "places_panel|--places --yaw 90"
     "guided_walk_panel|--guided --hud --map --yaw 20"
     "small_window_help|--help-panel --hud --map --yaw 90"
+    "help_page_two|--width 1024 --height 640 --help-more --hud --map --yaw 90"
     "full_hd_hud|--width 1920 --height 1080 --guided --hud --map --yaw 20")
   set(_golden_names)
   foreach(_view ${_golden_views})

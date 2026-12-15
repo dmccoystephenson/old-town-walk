@@ -611,7 +611,7 @@ int main(int argc, char** argv) {
             say("That was the last landmark: the guided walk is over");
         }
     };
-    auto menuOpen = [&] { return bigMap || placesOpen || panels.open() != otw::PanelKind::None; };  // a full-screen panel: the labels in the world stay out of it
+    auto menuOpen = [&] { return bigMap || placesOpen || helpOpen || panels.open() != otw::PanelKind::None; };  // a full-screen panel, or the help: the labels in the world stay out of it, so none runs under the text
     // What a frame does besides drawing: the lamps, signs and landmarks near, and the guided walk's arrival.
     auto updateViews = [&] {
         if (signFrames % otw::kNightLooks == 0) {
