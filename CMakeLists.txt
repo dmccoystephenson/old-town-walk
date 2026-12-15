@@ -96,6 +96,12 @@ add_test(NAME app_units COMMAND test_app ${CMAKE_CURRENT_SOURCE_DIR}/build/tiles
 add_test(NAME render_fly
   COMMAND $<TARGET_FILE:old-town-walk> --headless --width 640 --height 360 --fly --altitude 120 --yaw 90 --pitch -35 --walk-ahead 3
           --tiles ${CMAKE_CURRENT_SOURCE_DIR}/build/tiles --screenshot ${CMAKE_CURRENT_BINARY_DIR}/fly.png)
+# A timed walk with the upload budget on: tiles arrive in steps over frames, and the bench still streams every tile it needs.
+add_test(NAME bench_upload_budget
+  COMMAND $<TARGET_FILE:old-town-walk> --headless --width 320 --height 180 --cascades 0 --radius 300 --run --bench 30 --bench-walk
+          --upload-budget 2 --tiles ${CMAKE_CURRENT_SOURCE_DIR}/build/tiles)
+set_tests_properties(bench_upload_budget PROPERTIES ENVIRONMENT "LIBGL_ALWAYS_SOFTWARE=1;GALLIUM_DRIVER=llvmpipe"
+  PASS_REGULAR_EXPRESSION "longest step [0-9.]+ ms")
 add_test(NAME render_walk
   COMMAND $<TARGET_FILE:old-town-walk> --headless --width 640 --height 360 --yaw 90 --radius 300 --pass-east -900
           --tiles ${CMAKE_CURRENT_SOURCE_DIR}/build/tiles --screenshot ${CMAKE_CURRENT_BINARY_DIR}/walk.png)

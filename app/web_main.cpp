@@ -25,6 +25,7 @@ namespace {
 // Tiles load at most this often once the player is on the map, so one upload at a time shows as a
 // small hitch and not a stall.
 constexpr double kLoadGapSeconds = 0.12;
+constexpr double kUploadBudgetMs = 2;  // a tile arrives over several frames, a couple of milliseconds each, not in one stall
 // Metres around the start that must be on the GPU before the page shows the map.
 constexpr float kReadyRadius = 150.0f;
 // And around a place the player travels to, before they are set down on it.
@@ -73,6 +74,7 @@ void makeStream(StrataEngine* engine, float radius) {
     otw::StreamConfig config;
     config.loadRadius = radius;
     config.unloadRadius = radius + 200;
+    config.uploadBudgetMs = kUploadBudgetMs;
     game->stream = std::make_unique<otw::Stream>(engine, game->manifest, game->origin, config, fetchTile);
 }
 
@@ -193,7 +195,7 @@ EMSCRIPTEN_KEEPALIVE const float* otw_step(float dt, float ahead, float right, f
     const bool hurry = !game->ready || game->arriving;  // nothing to see yet, so a stall costs nothing
     if (hurry || game->sinceLoad >= kLoadGapSeconds) {
         const int before = s.loads();
-        if (!s.update(w.x, w.z, 1)) return nullptr;
+        if (!s.update(w.x, w.z, 1, hurry ? 0 : -1)) return nullptr;  // hurrying: whole tiles; else the configured budget
         if (s.loads() != before) game->sinceLoad = 0;
     }
     if (!game->placed && s.walkable(w.x, w.z) && startLoaded()) {
