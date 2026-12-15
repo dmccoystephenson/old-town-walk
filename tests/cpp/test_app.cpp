@@ -25,6 +25,7 @@
 #include "streaming.h"
 #include "tile.h"
 #include "tile_reader.h"
+#include "ui_scale.h"
 #include "walker.h"
 
 static int failures = 0;
@@ -768,6 +769,76 @@ static void testMap() {
     }
 }
 
+// The text size follows the window and the panels keep clear of each other and inside it, from a small window to 4K.
+static void testUiScale() {
+    CHECK(otw::autoUiScale(1280, 720) == 1.0f && otw::autoUiScale(640, 360) == otw::kMinUiScale && otw::autoUiScale(3840, 2160) == otw::kMaxUiScale);
+    CHECK(otw::autoUiScale(1920, 1080) == 1.5f && otw::autoUiScale(400, 2000) == otw::kMinUiScale);  // a tall, thin window follows its width
+    CHECK(otw::uiScaleFor(0, 3840, 2160) == 2.0f && otw::uiScaleFor(1.25f, 1280, 720) == 1.25f && otw::uiScaleFor(9, 3840, 2160) == 2.0f && otw::uiScaleFor(0.1f, 1280, 720) == otw::kMinUiScale);
+    CHECK(otw::uiScaleFor(2, 800, 600) == 1.25f && otw::uiScaleFor(2, 640, 360) < 1 && otw::uiScaleFor(2, 320, 480) == 0.5f);  // too large for the window: held to what fits
+    CHECK(otw::uiMetrics(0.75f).glyph == 12 && otw::uiMetrics(1).glyph == 16 && otw::uiMetrics(2).glyph == 32 && otw::uiMetrics(2).lineGap == 44);
+    // The saved setting: 0 follows the window, anything else is held to the range, and it is written back.
+    CHECK(otw::parseSettings("").uiScale == 0 && otw::parseSettings("ui_scale 1.5\n").uiScale == 1.5f && otw::parseSettings("ui_scale 9\n").uiScale == 2.0f);
+    CHECK(otw::parseSettings("ui_scale 0.2\n").uiScale == otw::kMinUiScale && otw::parseSettings("ui_scale -1\n").uiScale == 0);
+    otw::Settings saved;
+    saved.uiScale = 1.25f;
+    CHECK(otw::parseSettings(otw::formatSettings(saved)).uiScale == 1.25f);
+
+    CHECK(otw::fitText("abcdef", 6) == "abcdef" && otw::fitText("abcdefg", 6) == "abcde~" && otw::fitText("abc", 1) == "a");
+    const std::string wrapped = otw::wrapText("Continuing where you left off. R goes to the usual start", 20);
+    CHECK(otw::longestLine(wrapped) <= 20 && otw::lineCount(wrapped) == 3 && otw::wrapText("short", 20) == "short");
+    CHECK(otw::longestLine(otw::wrapText("aaaaaaaaaaaa", 5)) == 5);
+
+    const int sizes[][2] = {{640, 360}, {800, 600}, {1024, 768}, {1280, 720}, {1920, 1080}, {3840, 2160}, {320, 480}};
+    const char* pages[] = {otw::kHelpText, otw::kHelpMore};
+    for (const auto& size : sizes) {
+        const float W = static_cast<float>(size[0]), H = static_cast<float>(size[1]);
+        for (const float setting : {0.0f, 0.75f, 1.0f, 2.0f}) {
+            const float scale = otw::uiScaleFor(setting, size[0], size[1]);
+            for (const char* page : pages) {
+                for (const bool help : {false, true}) {
+                    otw::HudWants want;
+                    want.status = want.walk = want.minimap = true;
+                    want.help = help;
+                    want.statusRows = 8;
+                    want.helpCols = otw::longestLine(page);
+                    want.helpRows = otw::lineCount(page);
+                    want.walkChars = 28;  // "Next: Linden Hotel, 120 m"
+                    want.hintChars = 41;
+                    const otw::HudLayout l = otw::hudLayout(size[0], size[1], scale, want);
+                    const otw::Rect* panels[] = {&l.status, &l.walk, &l.help, &l.minimap, &l.hint};
+                    for (const otw::Rect* r : panels) {
+                        if (r->empty()) continue;
+                        CHECK(r->x >= 0 && r->y >= 0 && r->right() <= W && r->bottom() <= H);  // inside the window
+                    }
+                    for (size_t i = 0; i < 5; ++i)
+                        for (size_t j = i + 1; j < 5; ++j) CHECK(!otw::overlaps(*panels[i], *panels[j]));
+                    if (!help) CHECK(!l.status.empty() && !l.walk.empty() && !l.minimap.empty());  // nothing gives way when nothing is in the way
+                    CHECK(help == !l.help.empty());  // the help is always there when it is asked for, whole
+                    CHECK(!help == !l.minimap.empty());  // and the minimap gives its corner up to it
+                    CHECK(!l.walk.empty() == (l.walkCols > 0));
+                    if (!help && setting == 0) CHECK(!l.hint.empty());  // at the window's own size there is room for it, unless the help fills the window
+                    CHECK(l.hintCols >= 0 && l.noteCols >= 1 && l.creditY < H && l.noteBottom < H);
+                    if (help) CHECK(l.help.w >= static_cast<float>(want.helpCols) * l.helpMetrics.glyph);
+                    // The size is the window's: larger on a larger window, and no larger than asked for.
+                    CHECK(l.m.glyph == otw::uiMetrics(scale).glyph && l.helpMetrics.scale <= scale);
+                }
+            }
+        }
+    }
+    // Whole 4K text is larger than the same window at 720p, and a 640x360 window gets the smallest.
+    otw::HudWants want;
+    want.status = true;
+    CHECK(otw::hudLayout(3840, 2160, otw::autoUiScale(3840, 2160), want).status.w > 2 * otw::hudLayout(1280, 720, 1.0f, want).status.w - 20);
+    CHECK(otw::hudLayout(640, 360, otw::autoUiScale(640, 360), want).m.glyph == 12);
+    // In a window too narrow for the status panel beside the help, the status gives way: the help is the one that was asked for.
+    otw::HudWants both;
+    both.status = both.help = true;
+    both.helpCols = 33;
+    both.helpRows = 20;
+    CHECK(otw::hudLayout(640, 360, 0.75f, both).status.empty() && !otw::hudLayout(640, 360, 0.75f, both).help.empty());
+    CHECK(!otw::hudLayout(1920, 1080, 1.5f, both).status.empty());
+}
+
 static void testPlacesPanel() {
     std::vector<otw::Place> places;
     for (int i = 0; i < 13; ++i) places.push_back({0, 0, "Place " + std::to_string(i + 1), "A sentence long enough to need a second line when the panel is narrow, and a third."});
@@ -775,6 +846,13 @@ static void testPlacesPanel() {
     CHECK(wide.count == 13 && wide.columns == 64 && wide.glyph == 16 && wide.x > 0 && wide.x + wide.w <= 1280);
     CHECK(narrow.columns < wide.columns && narrow.sentenceRows > wide.sentenceRows && narrow.x >= 0 && narrow.x + narrow.w <= 500);
     CHECK(wide.y + wide.h <= 720 && otw::placesPanel(1280, 400, places).glyph == 12);
+    for (const auto& size : {std::pair<int, int>{640, 360}, {800, 600}, {1024, 768}, {1920, 1080}, {3840, 2160}}) {  // the whole panel fits each window
+        const otw::PlacesPanel p = otw::placesPanel(static_cast<float>(size.first), static_cast<float>(size.second), places);
+        CHECK(p.x >= 0 && p.x + p.w <= static_cast<float>(size.first) && p.y + p.h <= static_cast<float>(size.second));
+        const otw::ListPanel lp = otw::listPanel(static_cast<float>(size.first), static_cast<float>(size.second), 12);
+        CHECK(lp.x >= 0 && lp.x + lp.w <= static_cast<float>(size.first) && lp.y + lp.h <= static_cast<float>(size.second));
+    }
+    CHECK(otw::placesPanel(3840, 2160, places).glyph == 32 && otw::placesPanel(1280, 720, places, 1.5f).glyph == 24);
     // A row is found by where it is drawn, and nothing else is a row.
     for (int i = 0; i < 13; ++i) CHECK(otw::placeRowAt(wide, wide.x + 20, wide.rowsTop + static_cast<float>(i) * wide.rowHeight + 3) == i);
     CHECK(otw::placeRowAt(wide, wide.x + 20, wide.rowsTop - 1) == -1 && otw::placeRowAt(wide, wide.x - 1, wide.rowsTop + 3) == -1);
@@ -1181,6 +1259,7 @@ int main(int argc, char** argv) {
     testGuidedWalk();
     testTimePresets();
     testPlacesPanel();
+    testUiScale();
     testScript();
     testStreetSearch();
     testBookmarkList();

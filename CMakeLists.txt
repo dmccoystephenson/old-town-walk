@@ -178,7 +178,9 @@ if(OTW_GOLDEN_PYTHON)
     "from_the_air|--fly --altitude 120 --yaw 90 --pitch -35"
     "large_map|--big-map --yaw 90"
     "places_panel|--places --yaw 90"
-    "guided_walk_panel|--guided --hud --map --yaw 20")
+    "guided_walk_panel|--guided --hud --map --yaw 20"
+    "small_window_help|--help-panel --hud --map --yaw 90"
+    "full_hd_hud|--width 1920 --height 1080 --guided --hud --map --yaw 20")
   set(_golden_names)
   foreach(_view ${_golden_views})
     string(REPLACE "|" ";" _parts "${_view}")
