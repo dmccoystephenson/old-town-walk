@@ -930,6 +930,13 @@ static void testBookmarkSettings() {
     CHECK(fromNew.flySpeed == 44 && fromNew.fov == 60 && fromNew.bookmarks.size() == 1 && fromNew.bookmarks[0].name == "5th Street");
 }
 
+static void testBigMapTitle() {
+    // The pins carry numbers; the title says how to learn what they are, when the window is wide enough to hold it.
+    CHECK(otw::bigMapTitle(1280, 16).find("Point at a number") != std::string::npos);
+    CHECK(otw::bigMapTitle(1280, 16).size() * 16 + 16 <= 1280);
+    CHECK(otw::bigMapTitle(640, 16) == "Click a spot to go there. Esc or M closes the map");
+}
+
 static void testSpotPanels() {
     const otw::Manifest m = searchMap();
     otw::SpotPanels p;
@@ -954,6 +961,17 @@ static void testSpotPanels() {
     CHECK(p.selected() == 0);  // wraps
     p.setQuery("zzz");
     CHECK(p.key(otw::kKeyEnter, false).kind == otw::PanelAction::None && p.rows()[0].text == "No street on the map has that name");
+    // More matches than rows: the panel lists the first few and the hint says how many there are.
+    std::string crowded = "old-town-walk-manifest 1\ntile_size 500\ntile 0 0 3 abc\n";
+    for (int i = 0; i < 9; ++i) crowded += "street " + std::to_string(i) + " Pine " + std::string(1, static_cast<char>('A' + i)) + " St\nroad " + std::to_string(i) + " 10 " + std::to_string(10 * i) + " 90 " + std::to_string(10 * i) + "\n";
+    otw::Manifest many9;
+    CHECK(otw::parseManifest(crowded, "x", many9));
+    otw::SpotPanels q;
+    q.openStreets(&many9);
+    q.setQuery("pine");
+    CHECK(q.rows().size() == otw::kStreetResults && q.hint() == "6 of 9 match: type more. Enter goes");
+    q.setQuery("pine a");
+    CHECK(q.rows().size() == 1 && q.hint() == "Type a name. Enter goes. Esc closes");
     // A click on a result row goes there.
     p.setQuery("college");
     const otw::ListPanel lp = otw::listPanel(800, 600, p.roomFor());
@@ -967,9 +985,14 @@ static void testSpotPanels() {
     // Bookmarks: save, go, delete and undo, by key and by click.
     p.openBookmarks();
     CHECK(p.rows().size() == 1 && p.rows()[0].kind == otw::PanelRow::Save && p.title() == "Bookmarks: 0 of 20");
+    CHECK(p.hint() == "Enter saves this spot. Esc closes");  // nothing to go to, delete or undo yet
     CHECK(p.key(otw::kKeyEnter, false).kind == otw::PanelAction::Save);
     otw::Bookmark one{"One", 1, 2, 3, 4, 5, 0}, two{"Two", 6, 7, 8, 9, 10, 1};
     CHECK(p.save(one) && p.save(two) && p.rows().size() == 3 && p.selected() == 2);
+    CHECK(p.hint() == "Enter goes, X deletes, U undoes");  // on a bookmark
+    p.hover(lp.x + 20, lp.rowsTop + 3, 800, 600);  // the Save row, with bookmarks below it
+    CHECK(p.hint() == "Enter saves this spot. Down: your bookmarks");
+    p.hover(lp.x + 20, lp.rowsTop + 2 * lp.rowHeight + 3, 800, 600);  // back on the last bookmark, as the checks below expect
     CHECK(p.key(otw::kKeyEnter, false).kind == otw::PanelAction::GoBookmark);
     act = p.key(otw::kKeyEnter, false);
     CHECK(act.index == 1 && act.name == "Two");
@@ -1031,6 +1054,7 @@ int main(int argc, char** argv) {
     testBookmarkList();
     testBookmarkSettings();
     testSpotPanels();
+    testBigMapTitle();
     testTileReader();
     if (failures) std::fprintf(stderr, "%d failure(s)\n", failures);
     else std::puts("test_app: all checks passed");

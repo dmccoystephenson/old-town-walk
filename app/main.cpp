@@ -381,7 +381,7 @@ int main(int argc, char** argv) {
         for (const otw::MapRect& r : otw::mapArrow(cx, cy, walker.yawDeg, size)) add(r, you);
         if (!check(strata_submit_rects(engine, rects.data(), static_cast<int32_t>(rects.size())), "map")) return false;
         if (!big) return true;
-        const std::string title = "Click a spot to go there. Esc or M closes the map";
+        const std::string title = otw::bigMapTitle(static_cast<float>(w), kGlyph);
         if (!writeLines(static_cast<float>(w) / 2 - static_cast<float>(title.size()) * kGlyph / 2, 12, title, white)) return false;
         for (size_t i = 0; i < manifest.places.size(); ++i) {
             const std::string number = std::to_string(i + 1);

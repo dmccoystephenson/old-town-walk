@@ -621,7 +621,7 @@
     if (!land || !typed.length) return [];
     const there = new Set(land.roads.flatMap((road, r) => { for (let i = 0; i + 1 < road.length; i += 2) if (onTheMap(road[i], road[i + 1])) return [land.roadStreets[r]]; return []; }));
     return [...land.names].filter(([id, name]) => there.has(id) && typed.every((t) => words(name).some((w) => w.startsWith(t))))
-      .sort((a, b) => a[1].localeCompare(b[1])).slice(0, STREET_RESULTS).map(([id, name]) => ({id, name}));
+      .sort((a, b) => a[1].localeCompare(b[1])).map(([id, name]) => ({id, name}));
   }
   // The point on the street nearest to where the player is, facing along it.
   function streetSpot(id) {
@@ -660,7 +660,7 @@
     else say(`${street.name} is not on the map`);
   }
   function showStreetResults() {
-    const found = findStreets($("streetSearch").value), list = $("streetResults");
+    const matches = findStreets($("streetSearch").value), found = matches.slice(0, STREET_RESULTS), list = $("streetResults");
     list.replaceChildren(...found.map((street) => {
       const button = document.createElement("button");
       button.textContent = street.name;
@@ -668,7 +668,9 @@
       return button;
     }));
     const typed = $("streetSearch").value.trim();
-    $("streetSaid").textContent = typed && !found.length ? "No street on the map has that name" : "";
+    // Only the first few are listed: say so, or a short list reads as every match and the street wanted looks missing.
+    $("streetSaid").textContent = typed && !found.length ? "No street on the map has that name"
+      : matches.length > found.length ? `${found.length} of ${matches.length} streets match: type more to narrow them` : "";
     if (found.length) list.lastElementChild.scrollIntoView({block: "nearest"});  // the results are below the box, and a phone's keyboard hides the foot of the panel
     return found;
   }
