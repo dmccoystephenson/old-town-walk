@@ -192,7 +192,8 @@ EMSCRIPTEN_KEEPALIVE const float* otw_step(float dt, float ahead, float right, f
     otw::Stream& s = *game->stream;
     otw::Walker& w = game->walker;
     game->sinceLoad += dt;
-    const bool hurry = !game->ready || game->arriving;  // nothing to see yet, so a stall costs nothing
+    // Nothing to see yet (or nothing to stand on, as after a lost context): a stall costs nothing, so tiles come whole.
+    const bool hurry = !game->ready || game->arriving || !s.walkable(w.x, w.z);
     if (hurry || game->sinceLoad >= kLoadGapSeconds) {
         const int before = s.loads();
         if (!s.update(w.x, w.z, 1, hurry ? 0 : -1)) return nullptr;  // hurrying: whole tiles; else the configured budget
