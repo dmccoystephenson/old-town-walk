@@ -12,6 +12,10 @@ for phones and tablets. Or **[download it for Windows](https://github.com/dmccoy
 
 ![A street in Old Town at eye level: shop windows, rows of windows above, and trees along the pavement](docs/images/street.png)
 
+| | |
+|---|---|
+| ![Flying at dusk over Old Town: the status panel, the guided walk's next landmark and the corner map](docs/images/guided-walk.png) | ![The large map (Shift+M) with the thirteen numbered landmarks, over the view from the air](docs/images/large-map.png) |
+
 *Rendered by the real viewer. Map data © OpenStreetMap contributors (ODbL); elevation and lidar courtesy of the USGS;
 roof colours sampled from USDA NAIP imagery.*
 
@@ -95,10 +99,46 @@ the Newberry Library. All three are in the public domain in the United States; `
 
 ## Controls
 
-Press **H** to see these at any time (on the desktop, H again shows a second page, and a third press hides them). They work in the desktop viewer and in a browser with a keyboard.
+Press **H** to see the controls at any time. On the desktop it shows two pages (H again for the second, a third press
+hides them); this table is both pages, word for word (a test keeps the two the same). They work in the desktop viewer and, mostly, in a browser with a keyboard.
+
+<!-- controls:begin -->
+| Key | What it does |
+|---|---|
+| WASD | move |
+| mouse | look (arrows too) |
+| Shift | go faster |
+| wheel PgUp PgDn | slower / faster |
+| - = | shorter / longer view |
+| , . | mouse sensitivity |
+| 9 0 | field of view |
+| I | invert mouse |
+| Z | hold to zoom |
+| Space | jump |
+| F | fly / land |
+| B | get on / off the bike |
+| E Q | fly up / down |
+| [ ] | time of day |
+| R | to start (again: undo) |
+| P | screenshot |
+| Tab | status panel on / off |
+| Backspace | reset (again to undo) |
+| H | more keys, then hide |
+| Esc | hide help, free mouse |
+| M | map on / off |
+| Shift+M | big map: click to go |
+| G | list the landmarks |
+| / | find a street |
+| K | bookmarks |
+| 1 2 3 4 | dawn noon dusk night |
+| T | guided walk, then skip |
+| Shift+T | stop the guided walk |
+<!-- controls:end -->
 
 On a touch screen, use the on-screen stick and buttons, plus the Settings section of the controls panel, which the **?**
 button opens. Zoom, field of view and screenshots need a keyboard.
+
+What the keys do in more detail:
 
 | Key | What it does |
 |---|---|
@@ -118,7 +158,7 @@ button opens. Zoom, field of view and screenshots need a keyboard.
 | M | Show or hide the map in the corner (the desktop viewer remembers it), also with the Map button in a browser. Shift+M, or a click on the map, opens it large, where a click on a spot or a numbered landmark takes you there. Esc or M closes it. |
 | G | Desktop: list the landmarks. A number key (1 to 9, 0 for the tenth), a click or Enter takes you to one and tells a little of its history; the arrow keys choose, T starts the guided walk, Esc or G closes. The large map numbers the landmarks the same way. In a browser, G opens the controls panel at its Places section, which does the same. |
 | `/` | Desktop: find a street by name. Type part of it (each word has to begin a word of the name, so `mountain` finds both Mountain Avenues and `college ave` the one street), choose with the arrow keys or the mouse, and Enter or a click puts you on the street, facing along it. Backspace edits, Esc closes. In a browser, the Find a street section of the controls panel does the same. |
-| K | Desktop: bookmarks. The first row, or S, saves where you are (named `Bookmark 1 near <street>`, with your view and whether you were on foot, on the bike or flying); Enter or a click on a row goes back there; X, Delete or the `x` at the end of a row deletes it, and U or the Undo row that appears puts it back until the panel closes. Up to 20, kept in the settings file with the rest. In a browser, the Bookmarks section of the controls panel does the same. |
+| K | Desktop: bookmarks. The first row, or S, saves where you are (named `Bookmark 1 near <street>`, with your view and whether you were on foot, on the bike or flying); Enter or a click on a row goes back there; X, Delete or the `x` at the end of a row deletes it, and U or the Undo row that appears puts it back until the panel closes. Esc or K closes the panel. Up to 20, kept in the settings file with the rest. In a browser, the Bookmarks section of the controls panel does the same. |
 | R | Back to where you started. R again straight away goes back to where you were. |
 | 1, 2, 3, 4 | Jump to dawn, noon, dusk or night, also with the buttons in a browser's controls panel. The clock times differ: the browser has the real midsummer sun (dusk at 20:15), the desktop a sun that rises at 06:00 and sets at 18:00 (dusk at 17:46), so dawn comes just after sunrise and dusk just before sunset in both. |
 | T | Start a guided walk through the landmarks in order. The panel says how far the next one is and which way, and its sentence shows on arriving. T again skips one, Shift+T stops. In a browser the Places section of the controls panel has a button for it too. |
@@ -165,7 +205,12 @@ Headless, with `LIBGL_ALWAYS_SOFTWARE=1 GALLIUM_DRIVER=llvmpipe` where there is 
 ```sh
 ./build/app/old-town-walk --headless --yaw 90 --walk-ahead 30 --screenshot out.png
 ./build/app/old-town-walk --headless --radius 300 --pass-east -900 --bench 20
+./build/app/old-town-walk --headless --bench 120 --bench-walk    # frame stats while a walk streams tiles
+./build/app/old-town-walk --headless --hud --map --screenshot out.png    # the status panel and corner map drawn on the frame
 ```
+
+`--big-map`, `--places`, `--streets TEXT` (the street search with TEXT typed), `--bookmarks` (from `--settings`) and
+`--guided` draw the large map and each panel the same way. `old-town-walk --help` lists every option.
 
 Scripted input: `--script FILE --settings FILE` plays key presses and clicks into the real event loop with no window,
 checks `expect` lines and prints the final state as JSON; `ctest` runs `tests/script/*.script` this way
@@ -203,7 +248,7 @@ The layout is documented at the top of `streetkit/tiles.py` in [streetkit](https
 
 ## Limits
 
-- Tiles load on the main thread, one a frame, and there is no level of detail.
+- Tiles are read on a worker thread, but each is uploaded to the graphics card on the main thread, one a frame, and there is no level of detail for buildings and ground (only trees thin out with distance).
 - The lidar is from 2013. Buildings put up since then get their height from OSM tags or a default by kind.
 - Roofs are flat, gabled or hipped over rectangles; mansards, domes and curved roofs are not modelled, and footprints
   that are not square to their walls get a simple hip.
