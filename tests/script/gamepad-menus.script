@@ -1,0 +1,64 @@
+# The d-pad, A and B in the lists: Places, the street search, bookmarks, the large map; and the d-pad's other jobs in play.
+0 key esc
+0 expect panel none
+# X is G (Places); the d-pad moves the highlight; B closes it.
+10 pad button x
+20 expect panel places
+20 expect place_sel 0
+20 pad button dpdown
+30 pad button dpdown
+40 expect place_sel 2
+40 pad button dpup
+50 expect place_sel 1
+50 pad button b
+60 expect panel none
+# A on the highlighted one travels there and closes the panel.
+70 pad button x
+80 pad button dpdown
+90 pad button a
+100 expect panel none
+100 expect nearest_place 3
+100 expect nearest_place_m < 70
+# The left stick scrolls a list as the d-pad does.
+110 pad button x
+120 pad axis lefty 1
+130 pad axis lefty 0
+130 expect place_sel > 0
+# Y in Places starts the guided walk.
+140 pad button y
+150 expect panel none
+150 expect walk_active true
+160 key shift+t
+160 expect walk_active false
+# Left on the d-pad is the street search; B closes it.
+170 pad button dpleft
+180 expect panel streets
+180 pad button b
+190 expect panel none
+# Right is bookmarks: A on a row goes there; X deletes it and Y puts it back.
+200 pad button dpright
+210 expect panel bookmarks
+210 expect bookmark_count 0
+210 pad button a
+220 expect bookmark_count 1
+220 expect panel_row 1
+230 pad button x
+240 expect bookmark_count 0
+240 pad button y
+250 expect bookmark_count 1
+250 pad button b
+260 expect panel none
+# Back opens the large map, Back again closes it; B closes it too.
+270 pad button back
+280 expect panel bigmap
+280 pad button back
+290 expect panel none
+290 pad button back
+300 expect panel bigmap
+300 pad button b
+310 expect panel none
+# The d-pad up and down are the speed keys, and the right stick click starts the guided walk.
+320 pad button dpup
+330 expect status ~ speed
+330 pad button rs
+340 expect walk_active true

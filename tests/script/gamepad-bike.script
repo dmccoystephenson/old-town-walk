@@ -1,0 +1,20 @@
+# B gets on and off the bike, the left stick pedals, a trigger sprints, and Y from the bike takes off.
+0 key esc
+0 pad button b
+10 expect mode bike
+10 expect status ~ On the bike
+20 pad axis lefty -1
+80 pad axis lefty 0
+80 expect from_start_m > 2
+# A does not hop on the bike.
+90 pad button a
+100 expect height < 3
+110 pad button b
+120 expect mode walk
+120 expect status ~ Off the bike
+# Y flies from the bike's seat too, then B gets back on (landing first).
+130 pad button b
+140 pad button y
+150 expect mode fly
+160 pad button b
+170 expect mode bike

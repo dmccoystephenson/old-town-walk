@@ -11,11 +11,14 @@
 #include <filesystem>
 #include <fstream>
 #include <map>
+#include <memory>
 #include <sstream>
 #include <string>
 #include <vector>
 
 #include "otw.h"
+#include "gamepad.h"
+#include "gamepad_sdl.h"
 #include "exe_dir.h"
 #include "settings.h"
 #include "spot_panels.h"
@@ -873,6 +876,14 @@ int main(int argc, char** argv) {
     struct Spot { float x, z, yaw, pitch, eyeY; bool flying, riding; } beforeStart{};
     float startUndoLeft = 0;  // and a second R the first
     bool held[256] = {};
+    // A game controller: the real one (not in a script), or what a script's `pad` steps set. See gamepad.h.
+    std::unique_ptr<otw::SdlPad> padDevice;
+    if (!scripted && !a.headless) padDevice = std::make_unique<otw::SdlPad>();
+    otw::PadState scriptPad;
+    uint32_t scriptTapped = 0;
+    std::string scriptPadNote, scriptPadName;
+    otw::PadEdges padEdges;
+    bool padJumpHeldOver = false;  // A that picked a row must not also jump when the panel closes under it
     int shots = 0;
     auto last = Clock::now();
     long frame = 0;  // a scripted run counts frames, 60 a second, in place of the clock
@@ -910,7 +921,7 @@ int main(int argc, char** argv) {
                 {"settings_undo", yes(undoLeft > 0)}, {"start_undo", yes(startUndoLeft > 0)},
                 {"walk_speed", f(walkSpeed)}, {"fly_speed", f(flySpeed)}, {"bike_speed", f(bikeSpeed)},
                 {"view_radius", f(stream.viewRadius())}, {"fov", f(fov)}, {"sensitivity", f(sensitivity)},
-                {"invert_look", yes(invertLook)}, {"reduce_motion", yes(reduceMotion)},
+                {"invert_look", yes(invertLook)}, {"reduce_motion", yes(reduceMotion)}, {"pad", scriptPadName},
                 {"query", panels.query()}, {"bookmark_count", std::to_string(panels.bookmarks().items().size())}, {"bookmarks", kept},
                 {"undo_row", yes(panels.bookmarks().canUndo())}, {"panel_row", std::to_string(panels.selected())},
                 {"street_here", manifest.streets.named(onStreet) ? manifest.streets.names[static_cast<size_t>(onStreet)] : std::string()}};
@@ -995,6 +1006,22 @@ int main(int argc, char** argv) {
             StrataEvent wheel = make(STRATA_EVENT_MOUSE_WHEEL);
             wheel.y = static_cast<float>(std::atof(st.args[0].c_str()));
             push(wheel);
+        } else if (v == "pad") {
+            const std::string& what = st.args[0];
+            if (what == "axis") {
+                *otw::padAxisForName(scriptPad, otw::lower(st.args[1])) = static_cast<float>(std::atof(st.args[2].c_str()));
+            } else if (what == "connect" || what == "disconnect") {
+                std::string name;
+                for (size_t i = 1; i < st.args.size(); ++i) name += (name.empty() ? "" : " ") + st.args[i];
+                scriptPadName = what == "connect" ? (name.empty() ? "gamepad" : name) : "";
+                scriptPadNote = what == "connect" ? "Controller connected: " + scriptPadName : "Controller disconnected";
+                if (what == "disconnect") scriptPad = {};
+            } else {
+                const uint32_t bit = otw::padButtonForName(otw::lower(st.args[1]));
+                if (what == "up") scriptPad.buttons &= ~bit;
+                else scriptPad.buttons |= bit;
+                if (what == "button") scriptTapped |= bit;  // let go after the frame has seen it
+            }
         } else if (v == "quit") {
             push(make(STRATA_EVENT_QUIT));
         } else if (v == "dump") {
@@ -1230,14 +1257,50 @@ int main(int argc, char** argv) {
         noteLeft -= dt;
         undoLeft -= dt;
         startUndoLeft -= dt;
+        // The controller: read now, and every button press becomes the key that does the job (gamepad.h), handled with the next
+        // frame's events. Sticks and held buttons are read below, where the keys' movement is.
+        std::string padNote;
+        otw::PadState padNow;
+        if (scripted) {
+            padNow = scriptPad;
+            padNote = scriptPadNote;
+            scriptPadNote.clear();
+            scriptPad.buttons &= ~scriptTapped;
+            scriptTapped = 0;
+        } else if (padDevice) {
+            padNow = padDevice->read(padNote);
+        }
+        if (!padNote.empty()) say(padNote);
+        const otw::PadScreen padScreen = bigMap ? otw::PadScreen::BigMap
+                                         : placesOpen ? otw::PadScreen::Places
+                                         : panels.open() == otw::PanelKind::Streets ? otw::PadScreen::Streets
+                                         : panels.open() == otw::PanelKind::Bookmarks ? otw::PadScreen::Bookmarks
+                                         : helpOpen ? otw::PadScreen::PlayHelp : otw::PadScreen::Play;
+        const bool padPlaying = padScreen == otw::PadScreen::Play || padScreen == otw::PadScreen::PlayHelp;
+        const uint32_t padFresh = padEdges.pressed(padPlaying ? padNow.buttons : otw::menuButtons(padNow), dt);
+        for (int bit = 0; bit < 14; ++bit) {
+            otw::PadKey key;
+            if (!(padFresh & (1u << bit)) || !otw::padKeyFor(padScreen, static_cast<otw::PadButton>(1u << bit), key)) continue;
+            if (key.shift) push(make(STRATA_EVENT_KEY_DOWN, otw::kPkShift));
+            push(make(STRATA_EVENT_KEY_DOWN, key.scancode));
+            push(make(STRATA_EVENT_KEY_UP, key.scancode));
+            if (key.shift) push(make(STRATA_EVENT_KEY_UP, otw::kPkShift));
+        }
+        if ((padFresh & otw::kPadA) && !padPlaying) padJumpHeldOver = true;
+        if (!(padNow.buttons & otw::kPadA)) padJumpHeldOver = false;
         zoom += ((held[kZ] ? 0.3f : 1.0f) - zoom) * std::min(1.0f, dt * 12);
         const bool still = bigMap || placesOpen || panels.open() != otw::PanelKind::None;  // nothing moves behind the large map
-        walker.look(still ? 0.0f : ((held[kRight] ? 1.0f : 0.0f) - (held[kLeft] ? 1.0f : 0.0f)) * 90.0f * dt,
-                    still ? 0.0f : ((held[kUp] ? 1.0f : 0.0f) - (held[kDown] ? 1.0f : 0.0f)) * 60.0f * dt);
-        if (!still && !flying && !bike.riding && held[kSpace]) walker.jump();
-        const float ahead = still ? 0.0f : (held[kW] ? 1.0f : 0.0f) - (held[kS] ? 1.0f : 0.0f), right = still ? 0.0f : (held[kD] ? 1.0f : 0.0f) - (held[kA] ? 1.0f : 0.0f);
-        const float rise = still ? 0.0f : (held[kE] || held[kSpace] ? 1.0f : 0.0f) - (held[kQ] || held[kLeftCtrl] ? 1.0f : 0.0f);
-        const bool shift = held[225] || held[229];
+        otw::PadFrame pad;  // the sticks and held buttons: only while playing, like the keys' movement
+        if (!still) pad = otw::padFrame(padNow, sensitivity, invertLook);
+        if (padJumpHeldOver) pad.jump = false;
+        if (helpAtStart && (pad.ahead != 0 || pad.right != 0)) helpOpen = helpAtStart = false;  // the first help closes on moving, as WASD does
+        walker.look(still ? 0.0f : ((held[kRight] ? 1.0f : 0.0f) - (held[kLeft] ? 1.0f : 0.0f)) * 90.0f * dt + pad.yawRate * dt,
+                    still ? 0.0f : ((held[kUp] ? 1.0f : 0.0f) - (held[kDown] ? 1.0f : 0.0f)) * 60.0f * dt + pad.pitchRate * dt);
+        if (!still && !flying && !bike.riding && (held[kSpace] || pad.jump)) walker.jump();
+        const float ahead = still ? 0.0f : std::clamp((held[kW] ? 1.0f : 0.0f) - (held[kS] ? 1.0f : 0.0f) + pad.ahead, -1.0f, 1.0f);
+        const float right = still ? 0.0f : std::clamp((held[kD] ? 1.0f : 0.0f) - (held[kA] ? 1.0f : 0.0f) + pad.right, -1.0f, 1.0f);
+        const float rise = still ? 0.0f : (held[kE] || held[kSpace] || pad.jump || pad.climb ? 1.0f : 0.0f) - (held[kQ] || held[kLeftCtrl] || pad.descend ? 1.0f : 0.0f);
+        const bool shift = held[225] || held[229] || pad.run;
         hurrying = shift && (ahead != 0 || right != 0 || (flying && rise != 0));
         stepWalker(ahead, right, shift, dt, rise);
         if (noteLeft <= 0 && flying && rise > 0 && walker.eyeY - stream.groundAt(walker.x, walker.z) >= otw::kFlyCeiling - 0.5f) {
