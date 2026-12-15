@@ -212,6 +212,9 @@ Headless, with `LIBGL_ALWAYS_SOFTWARE=1 GALLIUM_DRIVER=llvmpipe` where there is 
 `--big-map`, `--places`, `--streets TEXT` (the street search with TEXT typed), `--bookmarks` (from `--settings`) and
 `--guided` draw the large map and each panel the same way. `old-town-walk --help` lists every option.
 
+A tile is uploaded in steps, `--upload-budget MS` (default 2) milliseconds a frame, so walking into a new tile does not stall
+a frame; `--upload-budget 0` uploads a whole tile at once, as before. Renders and screenshots always have whole tiles.
+
 Scripted input: `--script FILE --settings FILE` plays key presses and clicks into the real event loop with no window,
 checks `expect` lines and prints the final state as JSON; `ctest` runs `tests/script/*.script` this way
 ([docs/scripted-input.md](docs/scripted-input.md)).

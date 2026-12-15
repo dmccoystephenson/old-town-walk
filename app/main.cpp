@@ -68,6 +68,7 @@ constexpr const char* kUsage =
     "\n"
     "Rendering without a window:\n"
     "  --cascades N       shadow cascades, 0 to 4 (default 4; 0 turns shadows off, for timing the rest)\n"
+    "  --upload-budget MS milliseconds of tile upload a frame may spend (default 2; 0 uploads a whole tile at once)\n"
     "  --sync-tiles       read tiles on the frame thread, as before (to compare with --bench-walk)\n"
     "  --bench N          after a --headless render, time N frames turning once round (--bench-walk also walks ahead) and print frame stats\n"
     "  --headless         render and exit; saved settings are ignored\n"
@@ -91,6 +92,7 @@ struct Args {
     std::string streetQuery;  // a street search to draw in a render
     bool streetsPanel = false;
     bool benchWalk = false, syncTiles = false;
+    double uploadBudget = 2;  // ms of a tile's upload one frame may spend; a tile arrives over several frames
     bool placed = false;  // a --east, --north, --yaw, --pitch, --fly or --bike: start there, not where the last walk ended
 };
 
@@ -153,6 +155,7 @@ bool parse(int argc, char** argv, Args& a) {
         else if (k == "--bench") a.bench = std::atoi(val());
         else if (k == "--bench-walk") a.benchWalk = true;
         else if (k == "--sync-tiles") a.syncTiles = true;
+        else if (k == "--upload-budget") a.uploadBudget = std::max(0.0, std::atof(val()));
         else if (k == "--headless") a.headless = true;
         else if (k == "--run") a.run = true;
         else if (k == "--hud") a.hud = true;
@@ -248,6 +251,7 @@ int main(int argc, char** argv) {
     otw::StreamConfig config;
     config.loadRadius = a.radius;
     config.unloadRadius = a.radius + 200;
+    config.uploadBudgetMs = a.uploadBudget;
     // Tiles are read on a worker thread once the walk begins. Until then (the first screen, a jump, a headless render) the
     // ground has to be there when update returns, so the read happens on the spot.
     otw::TileReader reader(manifest);
@@ -261,7 +265,7 @@ int main(int argc, char** argv) {
     walker.z = static_cast<float>((origin.iy + 1) * static_cast<double>(manifest.tileSize) - startNorth);
     walker.yawDeg = a.yaw;
     walker.pitchDeg = a.pitch;
-    bool ok = stream.update(walker.x, walker.z, 1000);
+    bool ok = stream.update(walker.x, walker.z, 1000, 0);  // no budget: every tile whole before the first frame
     if (ok) {
         walker.clearOfBuildings(stream.solids(), [&](float x, float z) { return stream.walkable(x, z); });
         walker.eyeY = stream.groundAt(walker.x, walker.z) + otw::kEyeHeight;
@@ -646,7 +650,7 @@ int main(int argc, char** argv) {
         const float dt = 1.0f / 60.0f;
         for (int i = 0, steps = static_cast<int>(a.walkAhead * 60.0f); ok && i < steps; ++i) {
             stepWalker(1, 0, a.run, dt);
-            ok = stream.update(walker.x, walker.z, 1);
+            ok = stream.update(walker.x, walker.z, 1, 0);  // untimed: whole tiles, as a screenshot expects
         }
         const float passLength = std::hypot(a.passEast, a.passNorth);
         if (ok && passLength > 0) {
@@ -656,7 +660,7 @@ int main(int argc, char** argv) {
                 const float u = static_cast<float>(i) / static_cast<float>(steps);
                 walker.x = x0 + a.passEast * u;
                 walker.z = z0 - a.passNorth * u;
-                ok = stream.update(walker.x, walker.z, 1);
+                ok = stream.update(walker.x, walker.z, 1, 0);
             }
             walker.eyeY = stream.groundAt(walker.x, walker.z) + otw::kEyeHeight;
             if (stream.unloads() == 0 || stream.peakMeshes() > STRATA_MAX_MESHES) {
@@ -695,19 +699,19 @@ int main(int argc, char** argv) {
             const double n = a.bench;
             std::printf("bench: %.1f ms a frame over %d frames, a full turn%s\n", ms(t0) / n, a.bench, a.benchWalk ? " walking ahead" : "");
             std::printf("bench: frame ms mean %.2f p50 %.2f p95 %.2f max %.2f; stream+move mean %.2f max %.2f; Strata end_frame cpu mean %.2f p95 %.2f "
-                        "(shadow %.2f, opaque %.2f); %.0f draw calls and %.0f instances a frame; %d loads, %d unloads, worst load %.1f ms\n",
+                        "(shadow %.2f, opaque %.2f); %.0f draw calls and %.0f instances a frame; %d loads, %d unloads, worst load %.1f ms in a frame (longest step %.1f ms)\n",
                         mean(frame), pct(frame, 0.5), pct(frame, 0.95), pct(frame, 1.0), mean(update), pct(update, 1.0), mean(cpu), pct(cpu, 0.95),
-                        shadow / n, opaque / n, draws / n, instances / n, stream.loads(), stream.unloads(), stream.worstLoadMs());
+                        shadow / n, opaque / n, draws / n, instances / n, stream.loads(), stream.unloads(), stream.worstLoadMs(), stream.worstStepMs());
         }
         if (ok && !a.screenshot.empty()) ok = draw() && check(strata_save_screenshot_png(engine, a.screenshot.c_str()), "screenshot");
         StrataFrameStats st{};
         strata_get_frame_stats(engine, &st);
         std::printf("at %.1f, %.1f (tile %d %d); %d tiles held, %d meshes, peak %d of %d; %d loads, %d unloads, read %.1f ms, upload "
-                    "%.1f ms each, worst %.1f ms; %d draw calls\n",
+                    "%.1f ms each, worst %.1f ms (longest step %.1f ms); %d draw calls\n",
                     static_cast<double>(walker.x), static_cast<double>(walker.z), stream.keyAt(walker.x, walker.z).ix,
                     stream.keyAt(walker.x, walker.z).iy, stream.tileCount(), stream.meshes(), stream.peakMeshes(),
                     STRATA_MAX_MESHES, stream.loads(), stream.unloads(), stream.readMs() / std::max(1, stream.loads()),
-                    stream.uploadMs() / std::max(1, stream.loads()), stream.worstLoadMs(), st.draw_calls);
+                    stream.uploadMs() / std::max(1, stream.loads()), stream.worstLoadMs(), stream.worstStepMs(), st.draw_calls);
         strata_destroy(engine);
         return ok ? 0 : 1;
     }
@@ -727,7 +731,7 @@ int main(int argc, char** argv) {
         walker.hop = walker.hopSpeed = 0;
         flying = false;
         blockingReads = true;
-        stream.update(x, z, 1000);  // all of it now, so the ground is there to stand on
+        stream.update(x, z, 1000, 0);  // all of it now, so the ground is there to stand on
         blockingReads = a.syncTiles;
         walker.clearOfBuildings(stream.solids(), walkableHere);
         walker.eyeY = stream.groundAt(walker.x, walker.z) + otw::kEyeHeight;
@@ -1152,7 +1156,7 @@ int main(int argc, char** argv) {
                     walker.eyeY = beforeStart.eyeY;
                     walker.hop = walker.hopSpeed = 0;
                     blockingReads = true;
-                    stream.update(walker.x, walker.z, 1000);  // the start may be far from here
+                    stream.update(walker.x, walker.z, 1000, 0);  // the start may be far from here
                     blockingReads = a.syncTiles;
                     flying = beforeStart.flying;
                     if (beforeStart.riding) bike.mount(walker);
@@ -1252,7 +1256,7 @@ int main(int argc, char** argv) {
         night.tick(dt);
         // A scripted run checks what the loop does, not how it looks (the shadows alone take a second a frame in software).
         if (scripted) {
-            if (!stream.update(walker.x, walker.z, 1)) running = false;
+            if (!stream.update(walker.x, walker.z, 1, 0)) running = false;  // untimed, like a headless walk
             updateViews();
         } else if (!stream.update(walker.x, walker.z, 1) || !draw() || !check(strata_present(engine), "present")) {
             running = false;
