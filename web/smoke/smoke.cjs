@@ -137,17 +137,28 @@ const SOLID = { east: 493580, north: 4492960 };  // inside a building, from the 
     let heldAt = null, skew = 0;
     const waiting = [];
     performance.now = () => (heldAt === null ? realNow() - skew : heldAt);
+    // A timer set while the clock is held gets an id of its own, so that clearTimeout still cancels it: with the id 0 the
+    // page's offer to undo a reset (cleared and set again on every reset) left its old timer running, and it fired in a
+    // later held step and closed that step's window early.
+    const rawClear = window.clearTimeout.bind(window), released = new Map();
+    let nextId = -1;
     window.setTimeout = (fn, ms, ...rest) => {
       if (heldAt === null) return rawTimeout(fn, ms, ...rest);
-      waiting.push([fn, ms, rest]);
-      return 0;
+      waiting.push([fn, ms, rest, nextId]);
+      return nextId--;
+    };
+    window.clearTimeout = (id) => {
+      const at = waiting.findIndex((w) => w[3] === id);
+      if (at >= 0) waiting.splice(at, 1);
+      else if (released.has(id)) { rawClear(released.get(id)); released.delete(id); }
+      else rawClear(id);
     };
     window.__holdClock = (on) => {
       if (on && heldAt === null) heldAt = realNow() - skew;
       if (!on && heldAt !== null) {
         skew = realNow() - heldAt;
         heldAt = null;
-        for (const [fn, ms, rest] of waiting.splice(0)) rawTimeout(fn, ms, ...rest);
+        for (const [fn, ms, rest, id] of waiting.splice(0)) released.set(id, rawTimeout(fn, ms, ...rest));
       }
     };
     window.__notes = [];
