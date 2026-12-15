@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
+#include <string>
 #include <vector>
 
 #include "otw.h"
@@ -149,6 +150,13 @@ inline std::vector<MapRect> mapArrow(float cx, float cy, float yawDeg, float siz
         for (int i = 0; i + 1 < n; i += 2) out.push_back({std::floor(cuts[i]), row, std::max(1.0f, std::ceil(cuts[i + 1]) - std::floor(cuts[i])), 1});
     }
     return out;
+}
+
+// The large map's title, for a window `width` pixels wide with `glyph`-pixel letters: the longer text when it fits.
+// The numbers on the pins mean nothing until a player knows that pointing at one shows its name.
+inline std::string bigMapTitle(float width, float glyph) {
+    const std::string full = "Click a spot to go there. Point at a number for its name. Esc closes";
+    return static_cast<float>(full.size()) * glyph + 16 <= width ? full : "Click a spot to go there. Esc or M closes the map";
 }
 
 }  // namespace otw

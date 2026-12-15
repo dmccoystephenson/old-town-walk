@@ -930,6 +930,13 @@ static void testBookmarkSettings() {
     CHECK(fromNew.flySpeed == 44 && fromNew.fov == 60 && fromNew.bookmarks.size() == 1 && fromNew.bookmarks[0].name == "5th Street");
 }
 
+static void testBigMapTitle() {
+    // The pins carry numbers; the title says how to learn what they are, when the window is wide enough to hold it.
+    CHECK(otw::bigMapTitle(1280, 16).find("Point at a number") != std::string::npos);
+    CHECK(otw::bigMapTitle(1280, 16).size() * 16 + 16 <= 1280);
+    CHECK(otw::bigMapTitle(640, 16) == "Click a spot to go there. Esc or M closes the map");
+}
+
 static void testSpotPanels() {
     const otw::Manifest m = searchMap();
     otw::SpotPanels p;
@@ -1047,3 +1054,4 @@ int main(int argc, char** argv) {
     else std::puts("test_app: all checks passed");
     return failures ? 1 : 0;
 }
+    testBigMapTitle();
