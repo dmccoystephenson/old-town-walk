@@ -1,8 +1,10 @@
 // Unit tests for everything that needs no GPU: the tile and manifest readers, streaming and walking.
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <filesystem>
 #include <fstream>
+#include <sstream>
 #include <chrono>
 #include <string>
 #include <vector>
@@ -650,6 +652,35 @@ static void testHelpFits() {
     }
 }
 
+// The README's Controls table is the help panel, word for word (both pages, without the page-2 footer): a key renamed in
+// one place fails here until the other follows.
+static void testReadmeControlsMatchHelp() {
+    std::ifstream in(std::string(OTW_SOURCE_DIR) + "/README.md");
+    CHECK(in.good());
+    std::vector<std::string> readme, help;
+    bool inside = false;
+    for (std::string line; std::getline(in, line);) {
+        if (line.find("<!-- controls:end -->") != std::string::npos) inside = false;
+        if (inside && line.rfind("| ", 0) == 0 && line != "| Key | What it does |") readme.push_back(line);
+        if (line.find("<!-- controls:begin -->") != std::string::npos) inside = true;
+    }
+    for (const char* page : {otw::kHelpText, otw::kHelpMore}) {
+        std::istringstream text(page);
+        for (std::string line; std::getline(text, line);) {
+            if (line.empty()) break;  // page 2 ends its keys with a blank line, then repeats H and Esc
+            const size_t gap = line.find("  ");  // the key column ends at the first double space
+            CHECK(gap != std::string::npos);
+            if (gap == std::string::npos) continue;
+            help.push_back("| " + line.substr(0, gap) + " | " + line.substr(line.find_first_not_of(' ', gap)) + " |");
+        }
+    }
+    CHECK(readme.size() == help.size());
+    for (size_t i = 0; i < std::min(readme.size(), help.size()); ++i) {
+        if (readme[i] != help[i]) std::fprintf(stderr, "README controls row %zu: \"%s\" but the help says \"%s\"\n", i + 1, readme[i].c_str(), help[i].c_str());
+        CHECK(readme[i] == help[i]);
+    }
+}
+
 static void testTimePresets() {
     CHECK(otw::timePresetForKey(30) == 0 && otw::timePresetForKey(33) == 3 && otw::timePresetForKey(29) == -1 && otw::timePresetForKey(34) == -1);
     CHECK(std::string(otw::kTimePresets[0].name) == "Dawn" && std::string(otw::kTimePresets[1].name) == "Noon");
@@ -1022,6 +1053,7 @@ int main(int argc, char** argv) {
     testShownSpeed();
     testTravelDirection();
     testHelpFits();
+    testReadmeControlsMatchHelp();
     testMap();
     testGuidedWalk();
     testTimePresets();
