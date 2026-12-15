@@ -113,8 +113,11 @@ public:
     }
     std::string hint() const {
         if (open_ == PanelKind::Streets && matches_ > hits_.size()) return std::to_string(hits_.size()) + " of " + std::to_string(matches_) + " match: type more. Enter goes";
-        return open_ == PanelKind::Streets ? "Type a name. Enter goes. Esc closes"
-                                           : "Enter goes, X deletes, U undoes";
+        if (open_ == PanelKind::Streets) return "Type a name. Enter goes. Esc closes";
+        // The keys that work are the ones for the row the player is on: Save row, or a bookmark.
+        const std::vector<PanelRow> all = rows();
+        if (sel_ < all.size() && all[sel_].kind == PanelRow::Save) return marks_.full() ? "Full: Down to a bookmark, X deletes it" : marks_.items().empty() ? "Enter saves this spot. Esc closes" : "Enter saves this spot. Down: your bookmarks";
+        return "Enter goes, X deletes, U undoes";
     }
 
     PanelAction key(int scancode, bool repeat) {

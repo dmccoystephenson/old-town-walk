@@ -985,9 +985,14 @@ static void testSpotPanels() {
     // Bookmarks: save, go, delete and undo, by key and by click.
     p.openBookmarks();
     CHECK(p.rows().size() == 1 && p.rows()[0].kind == otw::PanelRow::Save && p.title() == "Bookmarks: 0 of 20");
+    CHECK(p.hint() == "Enter saves this spot. Esc closes");  // nothing to go to, delete or undo yet
     CHECK(p.key(otw::kKeyEnter, false).kind == otw::PanelAction::Save);
     otw::Bookmark one{"One", 1, 2, 3, 4, 5, 0}, two{"Two", 6, 7, 8, 9, 10, 1};
     CHECK(p.save(one) && p.save(two) && p.rows().size() == 3 && p.selected() == 2);
+    CHECK(p.hint() == "Enter goes, X deletes, U undoes");  // on a bookmark
+    p.hover(lp.x + 20, lp.rowsTop + 3, 800, 600);  // the Save row, with bookmarks below it
+    CHECK(p.hint() == "Enter saves this spot. Down: your bookmarks");
+    p.hover(lp.x + 20, lp.rowsTop + 2 * lp.rowHeight + 3, 800, 600);  // back on the last bookmark, as the checks below expect
     CHECK(p.key(otw::kKeyEnter, false).kind == otw::PanelAction::GoBookmark);
     act = p.key(otw::kKeyEnter, false);
     CHECK(act.index == 1 && act.name == "Two");
@@ -1049,9 +1054,9 @@ int main(int argc, char** argv) {
     testBookmarkList();
     testBookmarkSettings();
     testSpotPanels();
+    testBigMapTitle();
     testTileReader();
     if (failures) std::fprintf(stderr, "%d failure(s)\n", failures);
     else std::puts("test_app: all checks passed");
     return failures ? 1 : 0;
 }
-    testBigMapTitle();
