@@ -139,3 +139,49 @@ foreach(_script ${_scripts})
             --tiles ${CMAKE_CURRENT_SOURCE_DIR}/build/tiles)
   set_tests_properties(script_${_name} PROPERTIES ENVIRONMENT "LIBGL_ALWAYS_SOFTWARE=1;GALLIUM_DRIVER=llvmpipe")
 endforeach()
+
+# Visual regression (docs/visual-tests.md): a few fixed views rendered headless at a small size and compared with
+# tests/golden/NAME.png, within a per-pixel and a differing-fraction tolerance (tests/golden.py). On a failure the actual
+# frame, the golden and a diff land in build/golden-failures. `cmake --build build/app --target update_goldens` refreshes them.
+# Needs Python with Pillow: OTW_GOLDEN_PYTHON (CI passes the uv environment's), else the python3 on PATH if it has it.
+set(OTW_GOLDEN_PYTHON "" CACHE FILEPATH "Python with Pillow, for the golden screenshot tests")
+if(NOT OTW_GOLDEN_PYTHON)
+  find_package(Python3 QUIET COMPONENTS Interpreter)
+  if(Python3_Interpreter_FOUND)
+    execute_process(COMMAND ${Python3_EXECUTABLE} -c "import PIL" RESULT_VARIABLE _no_pil OUTPUT_QUIET ERROR_QUIET)
+    if(NOT _no_pil)
+      set(OTW_GOLDEN_PYTHON ${Python3_EXECUTABLE})
+    endif()
+  endif()
+endif()
+if(OTW_GOLDEN_PYTHON)
+  set(_golden_size --width 640 --height 360)
+  # NAME|arguments of the render
+  set(_golden_views
+    "street_noon|--yaw 90 --radius 300"
+    "street_dusk_lamps|--yaw 90 --radius 300 --time 0.80"
+    "from_the_air|--fly --altitude 120 --yaw 90 --pitch -35"
+    "large_map|--big-map --yaw 90"
+    "places_panel|--places --yaw 90"
+    "guided_walk_panel|--guided --hud --map --yaw 20")
+  set(_golden_names)
+  foreach(_view ${_golden_views})
+    string(REPLACE "|" ";" _parts "${_view}")
+    list(GET _parts 0 _name)
+    list(GET _parts 1 _args)
+    separate_arguments(_args)
+    add_test(NAME golden_${_name}
+      COMMAND ${OTW_GOLDEN_PYTHON} ${CMAKE_CURRENT_SOURCE_DIR}/tests/golden.py run ${_name} --out ${CMAKE_CURRENT_BINARY_DIR}/golden-failures --
+              $<TARGET_FILE:old-town-walk> --headless ${_golden_size} ${_args}
+              --tiles ${CMAKE_CURRENT_SOURCE_DIR}/build/tiles --screenshot ${CMAKE_CURRENT_BINARY_DIR}/golden-failures/${_name}.png)
+    set_tests_properties(golden_${_name} PROPERTIES ENVIRONMENT "LIBGL_ALWAYS_SOFTWARE=1;GALLIUM_DRIVER=llvmpipe")
+    list(APPEND _golden_names golden_${_name})
+  endforeach()
+  add_custom_target(update_goldens
+    COMMAND ${CMAKE_COMMAND} -E env OTW_UPDATE_GOLDENS=1 ${CMAKE_CTEST_COMMAND} -R ^golden_ --output-on-failure
+    WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}
+    DEPENDS old-town-walk
+    COMMENT "Rewriting tests/golden/*.png from fresh renders")
+else()
+  message(STATUS "No Python with Pillow: the golden screenshot tests are not registered")
+endif()

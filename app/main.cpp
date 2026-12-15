@@ -944,6 +944,8 @@ int main(int argc, char** argv) {
         for (size_t i = 0; down && i < codes.size(); ++i) push(make(STRATA_EVENT_KEY_DOWN, codes[i]));
         for (size_t i = codes.size(); up && i-- > 0;) push(make(STRATA_EVENT_KEY_UP, codes[i]));
     };
+    float lastMouseX = 0, lastMouseY = 0;  // where a script's mouse is, so a `move` can report its distance
+    bool haveMouse = false;
     auto runStep = [&](const otw::ScriptStep& st) {
         const std::string& v = st.verb;
         if (v == "key" || v == "down" || v == "up") {
@@ -968,6 +970,8 @@ int main(int argc, char** argv) {
             x /= mouseScale, y /= mouseScale;  // events carry window points, the screen is in pixels
             StrataEvent motion = make(STRATA_EVENT_MOUSE_MOTION);
             motion.x = x, motion.y = y;
+            if (v == "move" && haveMouse) motion.dx = x - lastMouseX, motion.dy = y - lastMouseY;  // a real mouse reports how far it moved
+            haveMouse = true, lastMouseX = x, lastMouseY = y;
             push(motion);
             if (v == "click") {
                 StrataEvent down = make(STRATA_EVENT_MOUSE_BUTTON_DOWN, 0, button);

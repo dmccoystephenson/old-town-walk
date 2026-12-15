@@ -1,0 +1,43 @@
+# Page Up and Page Down change the speed of whatever is in use; the ends say so. Each mode has its own speed.
+0 expect walk_speed 1.4
+0 key pageup
+0 expect walk_speed > 1.4
+0 expect status ~ Walking speed
+10 key pagedown
+10 key pagedown
+10 expect walk_speed < 1.4
+10 expect status ~ Walking speed
+# Down to the lowest, then one more.
+20 key pagedown
+20 key pagedown
+20 key pagedown
+20 key pagedown
+20 key pagedown
+20 key pagedown
+20 key pagedown
+20 key pagedown
+20 key pagedown
+20 key pagedown
+30 key pagedown
+30 expect status ~ lowest speed
+# The wheel does the same.
+40 wheel 1
+40 expect status ~ Walking speed
+# Flying has its own.
+50 key f
+50 expect fly_speed 20
+50 key pageup
+50 expect fly_speed > 20
+50 expect walk_speed < 1.4
+60 key pagedown
+60 key pagedown
+60 expect fly_speed < 20
+# And the bike.
+70 key b
+70 expect bike_speed 12
+70 key pageup
+70 expect bike_speed > 12
+70 expect status ~ Bike top
+# Shift hurries.
+80 key b
+90 expect mode walk

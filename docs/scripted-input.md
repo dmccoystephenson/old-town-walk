@@ -24,7 +24,7 @@ each after the events before it were handled; frame N's movement happens after i
 | `click place N` | click landmark N (from 1) on the large map |
 | `click map FX FY` | click a spot on the large map, as fractions (0 to 1) of its area |
 | `type TEXT` | typed text (what the street search takes after `key slash`) |
-| `move X Y`, `wheel Y` | mouse move, scroll |
+| `move X Y`, `wheel Y` | mouse move (it reports how far it moved from the last spot, so a held mouse turns the view), scroll |
 | `expect FIELD ...` | check the state (below) |
 | `dump` | print the state as JSON now |
 | `quit` | close the window |

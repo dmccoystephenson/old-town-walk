@@ -28,10 +28,19 @@ jobs:
       - name: Build the tiles and the viewer
         run: |
           uv run --python 3.12 old-town-walk build
-          cmake -S . -B build/app
+          # The golden screenshot tests compare with Pillow, which the uv environment (dev group) has.
+          cmake -S . -B build/app -DOTW_GOLDEN_PYTHON="$PWD/.venv/bin/python"
           cmake --build build/app -j4
-      - name: Test (units and headless renders)
+      - name: Test (units, headless renders, scripted input, golden screenshots)
         run: ctest --test-dir build/app --output-on-failure
+      - name: Golden screenshot failures (actual, golden and diff)
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: golden-failures
+          path: build/app/golden-failures
+          if-no-files-found: ignore
+          retention-days: 14
       - name: Check the rendered frames
         run: |
           uv run --python 3.12 python tests/check_render.py build/app/walk.png
@@ -56,6 +65,19 @@ jobs:
           cmake --build build/app --config Release --parallel
       - name: Unit tests
         run: build\app\Release\test_app.exe build\tiles
+      - name: Software OpenGL for the scripted tests (the runner has GL 1.1 only; Mesa llvmpipe beside the exe, test runs only)
+        shell: pwsh
+        run: |
+          # Pinned release and checksum of pal1000/mesa-dist-win. The DLLs go next to the test copy of the exe only: the
+          # download below is assembled from the exe alone, so they never ship.
+          $url = "https://github.com/pal1000/mesa-dist-win/releases/download/26.2.8/mesa3d-26.2.8-release-msvc.7z"
+          curl.exe -sSL -o mesa.7z $url
+          if ((Get-FileHash mesa.7z -Algorithm SHA256).Hash.ToLower() -ne "e4d6da116961fc5ab94c0b94ec3717a2f1c6fb93571d39f7544a20bb56c13c53") { throw "mesa archive checksum mismatch" }
+          7z x mesa.7z -omesa "x64\*.dll" -y | Out-Null
+          Get-ChildItem mesa\x64 | Select-Object -ExpandProperty Name
+          Copy-Item mesa\x64\*.dll build\app\Release\
+      - name: Scripted input tests (keys and clicks into the real event loop, against the tiles built above)
+        run: ctest --test-dir build/app -C Release -R "^script_" --output-on-failure
       - name: The program needs no runtime and names no debug path
         run: uv run --python 3.12 --with pefile python tools/check_exe.py build\app\Release\old-town-walk.exe
       - name: Assemble the download

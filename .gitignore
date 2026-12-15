@@ -6,6 +6,7 @@ Testing/
 *.png
 *.zip
 !docs/images/*.png
+!tests/golden/*.png
 *.zip
 /build-web*/
 /web-site/
