@@ -1,0 +1,22 @@
+# The right stick looks: right turns right, up looks up, invert flips up and down, and the dead zone holds still.
+# The walk starts facing 225 degrees.
+0 key esc
+0 pad axis rightx 0.1
+30 expect yaw near 225 0.5
+# Half a second at full right is about 70 degrees at the default sensitivity.
+30 pad axis rightx 1
+60 pad axis rightx 0
+60 expect yaw near 295 20
+# A second at full left is about 140 back.
+70 pad axis rightx -1
+130 pad axis rightx 0
+130 expect yaw near 155 25
+# Up looks up (pitch grows)...
+170 pad axis righty -1
+230 pad axis righty 0
+230 expect pitch > 30
+# ...and the invert setting (I) flips it.
+240 key i
+240 pad axis righty -1
+300 pad axis righty 0
+300 expect pitch < 20

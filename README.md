@@ -133,6 +133,10 @@ hides them); this table is both pages, word for word (a test keeps the two the s
 | 1 2 3 4 | dawn noon dusk night |
 | T | guided walk, then skip |
 | Shift+T | stop the guided walk |
+| Pad sticks | move / look |
+| Pad A B Y X | jump bike fly places |
+| Pad d-pad | speed / street / marks |
+| Pad Start Back | help / large map |
 <!-- controls:end -->
 
 On a touch screen, use the on-screen stick and buttons, plus the Settings section of the controls panel, which the **?**
@@ -168,6 +172,29 @@ What the keys do in more detail:
 | Tab | Hide or show the status panel. In a browser, Settings has a row for it too, for phones. |
 | Backspace | Put every setting back to its default. Press it again straight away to undo. |
 | Esc | Close the controls if they are open, otherwise free the mouse. A click takes it back. On the desktop, Esc again quits. |
+
+### Game controller
+
+On the desktop a game controller works as well as the keyboard and mouse (any one SDL3 knows as a gamepad: Xbox, PlayStation,
+Switch Pro and the like). Plugging one in or out is noticed at once, and the status line says "Controller connected: NAME" for
+a moment. A button does what its key does, so each rule is the same as above.
+
+| Controller | What it does |
+|---|---|
+| Left stick | Walk, strafe, pedal and steer: a half push is slower, and a small wobble inside the dead zone does nothing |
+| Right stick | Look (the mouse sensitivity and invert settings apply) |
+| Left trigger, right trigger or left stick click | Go faster (Shift) |
+| A | Jump. In the air, A climbs |
+| B | Get on or off the bike (B). B closes the help, Places, the street search and bookmarks. |
+| Y | Fly, or land (F) |
+| Right and left bumper | Climb and descend while flying |
+| D-pad up and down | Faster and slower (Page Up, Page Down) |
+| D-pad left and right | Find a street (/) and bookmarks (K) |
+| X | List the landmarks (G) |
+| Right stick click | Start the guided walk, then skip a stop (T) |
+| Start | Show the controls, the second page, then hide them (H) |
+| Back (View) | Open the large map (Shift+M); Back or B closes it. Picking a spot there needs the mouse. |
+| D-pad or left stick, A, B | In a list (Places, street search results, bookmarks): move, choose, and back out. In Places Y starts the guided walk; in bookmarks X deletes the row and Y puts it back. Typing a street name needs a keyboard. |
 
 The desktop viewer remembers your settings between runs, and where you were: the next run starts there, on foot, in the
 air or on the bike, and R still takes you to the usual start. A start given on the command line (`--east`, `--north`,

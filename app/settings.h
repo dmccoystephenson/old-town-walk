@@ -63,6 +63,10 @@ constexpr const char* kHelpMore =
     "1 2 3 4    dawn noon dusk night\n"
     "T          guided walk, then skip\n"
     "Shift+T    stop the guided walk\n"
+    "Pad sticks  move / look\n"
+    "Pad A B Y X  jump bike fly places\n"
+    "Pad d-pad  speed / street / marks\n"
+    "Pad Start Back  help / large map\n"
     "\n"
     "H          hide this help\n"
     "Esc        hide help, free mouse";
