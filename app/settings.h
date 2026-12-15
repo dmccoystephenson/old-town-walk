@@ -9,6 +9,7 @@
 #include <vector>
 
 #include "bookmarks.h"
+#include "ui_scale.h"
 
 namespace otw {
 
@@ -88,6 +89,7 @@ struct Settings {
     bool map = true;  // the map in the corner
     Spot spot = {};
     std::vector<Bookmark> bookmarks = {};  // saved spots, a line each after the numbers
+    float uiScale = 0;  // text and panel size: 0 follows the window, else 0.75 to 2
 };
 
 // One "name value" a line. Anything unknown or unreadable keeps its default, and values are held to their ranges, so
@@ -127,6 +129,7 @@ inline Settings parseSettings(const std::string& text) {
         else if (name == "bike_speed") s.bikeSpeed = std::clamp(value, kMinBikeSpeed, kMaxBikeSpeed);
         else if (name == "reduce_motion") s.reduceMotion = value != 0;
         else if (name == "map") s.map = value != 0;
+        else if (name == "ui_scale") s.uiScale = value <= 0 ? 0.0f : std::clamp(value, kMinUiScale, kMaxUiScale);
         else if (name == "spot_saved") s.spot.saved = value != 0;
         else if (name == "spot_east") s.spot.east = std::clamp(value, -kSpotLimit, kSpotLimit);
         else if (name == "spot_north") s.spot.north = std::clamp(value, -kSpotLimit, kSpotLimit);
@@ -140,11 +143,11 @@ inline Settings parseSettings(const std::string& text) {
 }
 
 inline std::string formatSettings(const Settings& s) {
-    char text[480];
-    std::snprintf(text, sizeof text, "fly_speed %.2f\nwalk_speed %.2f\nview_radius %.0f\nsensitivity %.3f\nfov %.0f\npanel %d\ninvert_look %d\n\nbike_speed %.2f\nreduce_motion %d\nmap %d\n"
+    char text[512];
+    std::snprintf(text, sizeof text, "fly_speed %.2f\nwalk_speed %.2f\nview_radius %.0f\nsensitivity %.3f\nfov %.0f\npanel %d\ninvert_look %d\n\nbike_speed %.2f\nreduce_motion %d\nmap %d\nui_scale %.2f\n"
                   "spot_saved %d\nspot_east %.2f\nspot_north %.2f\nspot_yaw %.1f\nspot_pitch %.1f\nspot_height %.1f\nspot_flying %d\nspot_riding %d\n",
                   static_cast<double>(s.flySpeed), static_cast<double>(s.walkSpeed), static_cast<double>(s.viewRadius),
-                  static_cast<double>(s.sensitivity), static_cast<double>(s.fov), s.panel ? 1 : 0, s.invertLook ? 1 : 0, static_cast<double>(s.bikeSpeed), s.reduceMotion ? 1 : 0, s.map ? 1 : 0,
+                  static_cast<double>(s.sensitivity), static_cast<double>(s.fov), s.panel ? 1 : 0, s.invertLook ? 1 : 0, static_cast<double>(s.bikeSpeed), s.reduceMotion ? 1 : 0, s.map ? 1 : 0, static_cast<double>(s.uiScale),
                   s.spot.saved ? 1 : 0, static_cast<double>(s.spot.east), static_cast<double>(s.spot.north), static_cast<double>(s.spot.yaw),
                   static_cast<double>(s.spot.pitch), static_cast<double>(s.spot.height), s.spot.flying ? 1 : 0, s.spot.riding ? 1 : 0);
     std::string out = text;

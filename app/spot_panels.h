@@ -11,6 +11,7 @@
 #include "bookmarks.h"
 #include "street_search.h"
 #include "tile.h"
+#include "ui_scale.h"
 
 namespace otw {
 
@@ -39,17 +40,23 @@ struct ListPanel {
     size_t columns = 0, count = 0;
 };
 
-inline ListPanel listPanel(float screenW, float screenH, size_t rows) {
+inline ListPanel listPanel(float screenW, float screenH, size_t rows, float scale = 0) {
     ListPanel p;
-    p.count = rows;
-    p.glyph = screenH >= 520 ? 16.0f : 12.0f;
-    p.rowHeight = p.glyph + 6;
-    p.columns = static_cast<size_t>(std::clamp((screenW - 48) / p.glyph, 20.0f, 64.0f));
-    p.w = static_cast<float>(p.columns) * p.glyph + 16;
-    p.x = (screenW - p.w) / 2;
-    p.y = 12;
-    p.rowsTop = p.y + 8 + 2 * p.rowHeight;  // a title row and a hint row
-    p.h = p.rowsTop + static_cast<float>(rows) * p.rowHeight + 8 - p.y;
+    if (!(scale > 0)) scale = autoUiScale(static_cast<int>(screenW), static_cast<int>(screenH));
+    for (float glyph = std::round(16 * scale); glyph >= 8; glyph -= 1) {
+        ListPanel q;
+        q.count = rows;
+        q.glyph = glyph;
+        q.rowHeight = q.glyph + 6;
+        q.columns = static_cast<size_t>(std::clamp((screenW - 48) / q.glyph, 20.0f, 64.0f));
+        q.w = static_cast<float>(q.columns) * q.glyph + 16;
+        q.x = (screenW - q.w) / 2;
+        q.y = 12;
+        q.rowsTop = q.y + 8 + 2 * q.rowHeight;  // a title row and a hint row
+        q.h = q.rowsTop + static_cast<float>(rows) * q.rowHeight + 8 - q.y;
+        p = q;
+        if (q.y + q.h <= screenH - 12) break;
+    }
     return p;
 }
 
@@ -106,6 +113,8 @@ public:
         }
         return out;
     }
+    // The text scale the panels are drawn at (0 follows the window), so a click lands on the row it is drawn on.
+    void setScale(float scale) { scale_ = scale; }
     size_t roomFor() const { return open_ == PanelKind::Streets ? kStreetResults : rows().size(); }
     std::string title() const {
         if (open_ == PanelKind::Streets) return "Street: " + query_ + "_";
@@ -153,7 +162,7 @@ public:
     }
     // A left click at (px, py) on a screen of w by h.
     PanelAction click(float px, float py, float w, float h) {
-        const ListPanel p = listPanel(w, h, roomFor());
+        const ListPanel p = listPanel(w, h, roomFor(), scale_);
         const int row = listRowAt(p, px, py);
         const std::vector<PanelRow> all = rows();
         if (row < 0 || static_cast<size_t>(row) >= all.size()) return {};
@@ -162,7 +171,7 @@ public:
         return activate(sel_);
     }
     void hover(float px, float py, float w, float h) {
-        const int row = listRowAt(listPanel(w, h, roomFor()), px, py);
+        const int row = listRowAt(listPanel(w, h, roomFor(), scale_), px, py);
         if (row >= 0 && static_cast<size_t>(row) < rows().size()) sel_ = static_cast<size_t>(row);
     }
     // Called with the spot to save when the Save row was chosen. False when the list is full.
@@ -173,6 +182,7 @@ public:
     }
 
 private:
+    float scale_ = 0;
     PanelAction closeAction() {
         close();
         PanelAction a;

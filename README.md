@@ -201,6 +201,12 @@ air or on the bike, and R still takes you to the usual start. A start given on t
 `--yaw`, `--pitch`, `--fly` or `--bike`) is used instead. Both are kept in `old-town-walk/settings.txt` under your user configuration
 folder (delete the `spot_` lines to start from the usual start again). To keep the view level on the bike, change its line `reduce_motion 0` to `reduce_motion 1` while the game is
 closed (the file appears after the first run). The browser follows your system's reduced-motion setting instead.
+
+The size of the text and panels follows the window: 16 pixel text at 720 lines, smaller in a small window (so the help, the
+lists and the map fit a 640x360 window) and larger on a big or high-resolution screen (twice as large at 4K), between
+0.75 and 2 times. To choose a size, set `ui_scale 1.5` in the settings file (any value from 0.75 to 2; `ui_scale 0`, the
+default, follows the window), or pass `--ui-scale 1.5` for one run. Panels that cannot share a small window give way: the
+status panel hides while the help is open.
 `old-town-walk --help` lists the command-line options.
 
 ## Building it
@@ -237,7 +243,8 @@ Headless, with `LIBGL_ALWAYS_SOFTWARE=1 GALLIUM_DRIVER=llvmpipe` where there is 
 ```
 
 `--big-map`, `--places`, `--streets TEXT` (the street search with TEXT typed), `--bookmarks` (from `--settings`) and
-`--guided` draw the large map and each panel the same way. `old-town-walk --help` lists every option.
+`--guided` draw the large map and each panel the same way, and `--help-panel` (`--help-more` for its second page) the help;
+`--width W --height H` and `--ui-scale S` choose the window and the text size. `old-town-walk --help` lists every option.
 
 A tile is uploaded in steps, `--upload-budget MS` (default 2) milliseconds a frame, so walking into a new tile does not stall
 a frame; `--upload-budget 0` uploads a whole tile at once, as before. Renders and screenshots always have whole tiles.
