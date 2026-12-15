@@ -1015,6 +1015,14 @@ const SOLID = { east: 493580, north: 4492960 };  // inside a building, from the 
   await walker.waitForFunction(() => window.oldTownWalk.status().arriving === 0, null, { timeout: SLOW });
   const onStreet = await walker.evaluate(() => window.oldTownWalk.status());
   check(metresFrom(onStreet, /Mountain/) < 15, `and goes there (${metresFrom(onStreet, /Mountain/).toFixed(1)} m from it, on ${onStreet.street})`);
+  // A short list is not mistaken for every match: when there are more than the list holds, it says how many.
+  await walker.keyboard.press('KeyH');
+  await searchBox.fill('st');
+  const crowded = await walker.locator('#streetResults button').count();
+  const crowdedSaid = await walker.locator('#streetSaid').textContent();
+  check(crowded === 6 && /^6 of \d+ streets match/.test(crowdedSaid), `more matches than rows says how many (${crowdedSaid})`);
+  await searchBox.fill('college ave');
+  check((await walker.locator('#streetSaid').textContent()) === '', 'and says nothing when the list is the whole answer');
   await walker.keyboard.press('KeyH');
   await searchBox.fill('zzzz');
   check((await walker.locator('#streetSaid').textContent()).includes('No street') && (await walker.locator('#streetResults button').count()) === 0, 'a name that is not on the map says so');

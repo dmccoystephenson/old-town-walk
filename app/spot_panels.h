@@ -112,6 +112,7 @@ public:
         return "Bookmarks: " + std::to_string(marks_.items().size()) + " of " + std::to_string(kMaxBookmarks);
     }
     std::string hint() const {
+        if (open_ == PanelKind::Streets && matches_ > hits_.size()) return std::to_string(hits_.size()) + " of " + std::to_string(matches_) + " match: type more. Enter goes";
         return open_ == PanelKind::Streets ? "Type a name. Enter goes. Esc closes"
                                            : "Enter goes, X deletes, U undoes";
     }
@@ -176,7 +177,9 @@ private:
         return a;
     }
     void refresh() {
-        hits_ = manifest_ ? findStreets(*manifest_, query_) : std::vector<StreetHit>{};
+        hits_ = manifest_ ? findStreets(*manifest_, query_, static_cast<size_t>(-1)) : std::vector<StreetHit>{};
+        matches_ = hits_.size();  // the panel lists the first few; the hint says how many there are
+        if (hits_.size() > kStreetResults) hits_.resize(kStreetResults);
         sel_ = 0;
     }
     PanelAction activate(size_t row) {
@@ -225,6 +228,7 @@ private:
     const Manifest* manifest_ = nullptr;
     std::string query_;
     std::vector<StreetHit> hits_;
+    size_t matches_ = 0;  // every street the query matches, of which hits_ holds the first few
     size_t sel_ = 0;
     BookmarkList marks_;
 };

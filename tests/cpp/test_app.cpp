@@ -954,6 +954,17 @@ static void testSpotPanels() {
     CHECK(p.selected() == 0);  // wraps
     p.setQuery("zzz");
     CHECK(p.key(otw::kKeyEnter, false).kind == otw::PanelAction::None && p.rows()[0].text == "No street on the map has that name");
+    // More matches than rows: the panel lists the first few and the hint says how many there are.
+    std::string crowded = "old-town-walk-manifest 1\ntile_size 500\ntile 0 0 3 abc\n";
+    for (int i = 0; i < 9; ++i) crowded += "street " + std::to_string(i) + " Pine " + std::string(1, static_cast<char>('A' + i)) + " St\nroad " + std::to_string(i) + " 10 " + std::to_string(10 * i) + " 90 " + std::to_string(10 * i) + "\n";
+    otw::Manifest many9;
+    CHECK(otw::parseManifest(crowded, "x", many9));
+    otw::SpotPanels q;
+    q.openStreets(&many9);
+    q.setQuery("pine");
+    CHECK(q.rows().size() == otw::kStreetResults && q.hint() == "6 of 9 match: type more. Enter goes");
+    q.setQuery("pine a");
+    CHECK(q.rows().size() == 1 && q.hint() == "Type a name. Enter goes. Esc closes");
     // A click on a result row goes there.
     p.setQuery("college");
     const otw::ListPanel lp = otw::listPanel(800, 600, p.roomFor());
