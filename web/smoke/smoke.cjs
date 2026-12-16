@@ -309,6 +309,12 @@ const SOLID = { east: 493580, north: 4492960 };  // inside a building, from the 
       await touch('touchEnd', []);
       await frames(2);
     };
+    // The kit's "drawing slowly" bar must not cover the Jump button: the element hit at the middle of it is that button.
+    const hitIs = (sel) => page.evaluate((s) => { const b = document.querySelector(s).getBoundingClientRect(); const t = document.elementFromPoint(b.x + b.width / 2, b.y + b.height / 2); return !!t && t.closest(s) !== null; }, sel);
+    await page.evaluate(() => window.StrataLoader.slow());
+    check(await page.locator('.sk-slow').count() === 1, 'the slow bar can be shown');
+    check(await hitIs('#jumpBtn'), 'the slow bar does not cover the Jump button');
+    await page.evaluate(() => document.querySelector('.sk-slow').remove());
     const leap = await middle('#jumpBtn');
     await touch('touchStart', [{ x: leap.x, y: leap.y, id: 5 }]);
     await touch('touchEnd', []);
@@ -345,6 +351,12 @@ const SOLID = { east: 493580, north: 4492960 };  // inside a building, from the 
     check((await status()).flying === 0, 'Fly lands');
     await tap('#helpBtn');
     check(await page.locator('#homeBtn').isVisible(), 'the controls offer a way back to the start');
+    // The kit's "drawing slowly" bar must not cover the panel's button: the element hit at the middle of Start walking is that button.
+    await page.evaluate(() => window.StrataLoader.slow());
+    check(await page.locator('.sk-slow').count() === 1, 'the slow bar can be shown');
+    await page.locator('#start').scrollIntoViewIfNeeded();
+    check(await hitIs('#start'), 'the slow bar does not cover the panel button (Start walking)');
+    await page.evaluate(() => document.querySelector('.sk-slow').remove());
     // Settings by finger: every control is big enough, inside the panel, and answers a tap.
     const fingerTap = async (sel) => {
       await page.locator(sel).scrollIntoViewIfNeeded();

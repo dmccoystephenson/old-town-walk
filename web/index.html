@@ -146,6 +146,10 @@
   /* The whole map in a corner, clear of the status panel and of everything a thumb needs. The height term keeps it above
      the flying controls on a phone on its side, and a narrow phone has no room beside the panel, so it goes underneath. */
   #note { pointer-events: none; }
+  /* The kit's "drawing slowly" bar sits at z-index 21, over the controls panel and its buttons: put it under them, and on a
+     touch screen lift it clear of the stick (132 px high) and the Jump button, which it would otherwise sit on. */
+  .sk-slow { z-index: 1 !important; }
+  body.touch ~ .sk-slow, body.touch .sk-slow { bottom: calc(max(28px, env(safe-area-inset-bottom)) + 144px) !important; }
   #map:focus-visible { outline: 3px solid var(--accent); }
   #map { --map-size: min(180px, 30vw, calc(100dvh - 120px)); position: absolute; display: none; width: var(--map-size); height: var(--map-size);
     right: max(8px, env(safe-area-inset-right)); top: calc(max(8px, env(safe-area-inset-top)) + 56px);
