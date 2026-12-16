@@ -714,6 +714,10 @@ static void testGuidedWalk() {
     CHECK(std::fabs(otw::turnToFace(0, 0, 0, 100, 0) - 90) < 0.01f && std::fabs(otw::turnToFace(0, 0, 0, 0, 100)) < 0.01f);
     CHECK(std::fabs(otw::turnToFace(90, 0, 0, 100, 0)) < 0.01f && std::fabs(otw::turnToFace(350, 0, 0, 0, 100) - 10) < 0.01f);
     CHECK(std::fabs(otw::turnToFace(10, 0, 0, 0, 100) - 350) < 0.01f);
+    // One way of facing reads as one bearing: 270, never -90.
+    CHECK(otw::wrapDegrees(-90) == 270 && otw::wrapDegrees(270) == 270 && otw::wrapDegrees(450) == 90);
+    CHECK(otw::wrapDegrees(0) == 0 && otw::wrapDegrees(360) == 0 && otw::wrapDegrees(-360) == 0 && std::fabs(otw::wrapDegrees(-89.7f) - 270.3f) < 0.01f);
+    CHECK(otw::wrapDegrees(-1e-9f) >= 0 && otw::wrapDegrees(-1e-9f) < 360.0f);
     CHECK(std::string(otw::sideWord(0)) == "ahead" && std::string(otw::sideWord(350)) == "ahead" && std::string(otw::sideWord(90)) == "to your right");
     CHECK(std::string(otw::sideWord(180)) == "behind you" && std::string(otw::sideWord(270)) == "to your left");
     CHECK(otw::nextText("Avery Block", 243) == "Next: Avery Block, 240 m" && otw::nextText("X", 1250) == "Next: X, 1.2 km" && otw::nextText("X", 36) == "Next: X, 40 m");

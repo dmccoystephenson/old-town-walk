@@ -946,6 +946,10 @@
       if (e.pointerType === "touch") useTouch();
       down = e.isPrimary ? {x: e.clientX, y: e.clientY} : null;
     });
+    // The map is a button (role and tab stop), so Enter and Space on it open the large map as a tap does.
+    mapView.addEventListener("keydown", (e) => {
+      if ((e.code === "Enter" || e.code === "Space" || e.code === "NumpadEnter") && !mapBig() && shown && land) { e.preventDefault(); e.stopPropagation(); setMapBig(true); }
+    });
     mapView.addEventListener("click", (e) => {
       const from = down;
       down = null;
