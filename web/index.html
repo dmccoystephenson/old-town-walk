@@ -146,6 +146,7 @@
   /* The whole map in a corner, clear of the status panel and of everything a thumb needs. The height term keeps it above
      the flying controls on a phone on its side, and a narrow phone has no room beside the panel, so it goes underneath. */
   #note { pointer-events: none; }
+  #map:focus-visible { outline: 3px solid var(--accent); }
   #map { --map-size: min(180px, 30vw, calc(100dvh - 120px)); position: absolute; display: none; width: var(--map-size); height: var(--map-size);
     right: max(8px, env(safe-area-inset-right)); top: calc(max(8px, env(safe-area-inset-top)) + 56px);
     background: var(--panel); border: 2px solid var(--line); border-radius: 12px; touch-action: none; cursor: pointer; }
@@ -176,7 +177,7 @@
     <button id="helpBtn" title="Controls and settings" aria-label="Controls and settings">?</button>
   </div>
   <div id="status" aria-hidden="true"></div>
-  <div id="stick" aria-label="Move"><div id="knob"></div></div>
+  <div id="stick" role="group" aria-label="Move"><div id="knob"></div></div>
   <div id="height">
     <button id="upBtn" aria-label="Climb">&#9650;</button>
     <button id="downBtn" aria-label="Descend">&#9660;</button>
@@ -186,7 +187,7 @@
     <button id="slowerBtn" aria-label="Slower">&minus;</button>
   </div>
   <button id="jumpBtn" aria-label="Jump">Jump</button>
-  <canvas id="map" role="button" aria-label="Map of where you are. Opens the large map"></canvas>
+  <canvas id="map" role="button" tabindex="0" aria-label="Map of where you are. Opens the large map"></canvas>
   <div id="guide" role="group" aria-label="Guided walk">
     <div class="where">
       <svg id="guideArrow" width="36" height="36" viewBox="-18 -18 36 36" aria-hidden="true"><path d="M0 -15 L11 12 L0 6 L-11 12 Z" fill="#f2b84b" stroke="#101820" stroke-width="2" stroke-linejoin="round"/></svg>

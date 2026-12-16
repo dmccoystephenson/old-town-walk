@@ -272,7 +272,7 @@ int main(int argc, char** argv) {
     otw::Walker walker;
     walker.x = static_cast<float>(startEast - origin.ix * static_cast<double>(manifest.tileSize));
     walker.z = static_cast<float>((origin.iy + 1) * static_cast<double>(manifest.tileSize) - startNorth);
-    walker.yawDeg = a.yaw;
+    walker.yawDeg = otw::wrapDegrees(a.yaw);
     walker.pitchDeg = a.pitch;
     bool ok = stream.update(walker.x, walker.z, 1000, 0);  // no budget: every tile whole before the first frame
     if (ok) {
@@ -775,7 +775,7 @@ int main(int argc, char** argv) {
         bike.dismount();
         walker.x = x;
         walker.z = z;
-        walker.yawDeg = yaw;
+        walker.yawDeg = otw::wrapDegrees(yaw);
         walker.pitchDeg = pitch;
         walker.hop = walker.hopSpeed = 0;
         flying = false;

@@ -415,6 +415,13 @@ const SOLID = { east: 493580, north: 4492960 };  // inside a building, from the 
     check(!(await onBody('map-open')) && await mapShown(), 'M closes it and the small map stays');
     await page.waitForFunction(() => document.pointerLockElement === document.getElementById('view'), null, { timeout: SLOW });
     check(true, 'and the mouse goes back');
+    // The small map is a button: a tab stop, opened with Enter from the keyboard.
+    check(await page.evaluate(() => document.getElementById('map').tabIndex === 0 && document.getElementById('stick').getAttribute('role') === 'group'), 'the small map is a tab stop, and the stick has a role');
+    await page.evaluate(() => document.getElementById('map').focus());
+    await page.keyboard.press('Enter');
+    check(await onBody('map-open'), 'Enter on the focused map opens the large map');
+    await page.keyboard.press('KeyM');
+    check(!(await onBody('map-open')), 'and M closes it');
     await page.evaluate(() => {
       const view = document.getElementById('view');
       for (let i = 0; i < 6; i++) view.dispatchEvent(new PointerEvent('pointermove', { movementX: 40, movementY: 0, bubbles: true }));
