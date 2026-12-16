@@ -139,6 +139,16 @@ add_test(NAME render_bookmarks
           --tiles ${CMAKE_CURRENT_SOURCE_DIR}/build/tiles --screenshot ${CMAKE_CURRENT_BINARY_DIR}/bookmarks.png)
 set_tests_properties(render_walk render_fly render_continue render_map render_big_map render_places render_guided render_streets render_bookmarks PROPERTIES ENVIRONMENT "LIBGL_ALWAYS_SOFTWARE=1;GALLIUM_DRIVER=llvmpipe")
 
+# A program that cannot start says why and what to try. On Windows the same words go into a message box, which a test cannot
+# answer, so the window cases run where there is no such box.
+add_test(NAME cli_no_map_in_tiles_folder COMMAND $<TARGET_FILE:old-town-walk> --headless --tiles ${CMAKE_CURRENT_BINARY_DIR}/no-such-tiles)
+set_tests_properties(cli_no_map_in_tiles_folder PROPERTIES PASS_REGULAR_EXPRESSION "unzip the whole download again")
+if(NOT WIN32)
+  add_test(NAME cli_no_graphics COMMAND $<TARGET_FILE:old-town-walk> --tiles ${CMAKE_CURRENT_SOURCE_DIR}/build/tiles)
+  set_tests_properties(cli_no_graphics PROPERTIES ENVIRONMENT "SDL_VIDEODRIVER=no-such-driver"
+    PASS_REGULAR_EXPRESSION "The graphics could not be started.*needs a graphics card with OpenGL 4.5")
+endif()
+
 # Scripted input (docs/scripted-input.md): each tests/script/NAME.script plays keys and clicks into the real event loop and
 # checks the state. NAME.settings, if there, is the settings file it starts from; otherwise there are none to read.
 file(WRITE ${CMAKE_CURRENT_BINARY_DIR}/no-settings.txt "")
