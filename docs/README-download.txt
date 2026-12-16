@@ -39,6 +39,14 @@ Controls
   Esc              close the controls if they are open, then free the mouse (click to take it
                    back); Esc again quits
 
+A game controller works too (anything Windows and SDL3 know as a gamepad): the left stick walks, the right stick looks,
+a trigger runs, A jumps, B gets on or off the bike, Y flies and lands, the bumpers climb and descend, the d-pad's up and down
+change the speed, left and right open the street search and the bookmarks, X lists the landmarks, Start shows the controls
+and Back opens the large map. In a list, the d-pad and A choose and B backs out.
+
+The text and panels follow the size of the window. To pick a size yourself, put the line ui_scale 1.5 in the settings file
+(0.75 to 2; 0, the default, follows the window).
+
 It needs a graphics card with OpenGL 4.5, which most PCs from the last decade have.
 
 Your settings, and where you were, are kept between runs, so the game starts where you left off (R goes to the usual start), in %APPDATA%\old-town-walk\settings.txt (paste %APPDATA% into the File Explorer

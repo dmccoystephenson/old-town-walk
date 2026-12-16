@@ -37,6 +37,12 @@
 #include "tile_stream.h"
 #include "walker.h"
 
+#ifdef _WIN32
+#define WIN32_LEAN_AND_MEAN
+#define NOMINMAX
+#include <windows.h>
+#endif
+
 namespace {
 
 using otw::check;
@@ -189,6 +195,17 @@ bool parse(int argc, char** argv, Args& a) {
     return a.width > 0 && a.height > 0;
 }
 
+// Says why the program cannot go on. On Windows a window that was double-clicked has no console to read, so a window
+// that was asked for gets a message box too.
+void fatal(const std::string& what, bool popup) {
+    std::fprintf(stderr, "old-town-walk: %s\n", what.c_str());
+#ifdef _WIN32
+    if (popup) MessageBoxA(nullptr, what.c_str(), "Old Town Walk", MB_OK | MB_ICONERROR);
+#else
+    (void)popup;
+#endif
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -209,12 +226,12 @@ int main(int argc, char** argv) {
     otw::Manifest manifest;
     if (a.tiles.empty()) a.tiles = otw::findTiles(argc > 0 ? argv[0] : "");
     if (a.tiles.empty()) {
-        std::fprintf(stderr, "old-town-walk: no tiles folder beside the program; pass --tiles DIR\n");
+        fatal("There is no map beside the program. Unzip the whole download, or pass --tiles DIR.", !a.headless && a.script.empty());
         return 1;
     }
     std::string err;
     if (!otw::loadManifest(a.tiles, manifest, &err)) {
-        std::fprintf(stderr, "old-town-walk: %s\n", err.c_str());
+        fatal(err + " (unzip the whole download again, or pass --tiles DIR)", !a.headless && a.script.empty());
         return 1;
     }
     if (strata_abi_version() != STRATA_ABI_VERSION || strata_abi_minor() < 11) {
@@ -230,7 +247,13 @@ int main(int argc, char** argv) {
     desc.flags = a.headless || scripted ? 0u : static_cast<uint32_t>(STRATA_FLAG_VSYNC);
     desc.title = "Old Town Walk";
     StrataEngine* engine = nullptr;
-    if (!check(strata_create(&desc, &engine), "cannot start the renderer")) return 1;
+    const StrataStatus created = strata_create(&desc, &engine);
+    if (created != STRATA_OK) {
+        // A PC with no OpenGL 4.5 (an old card or driver, a remote desktop) would otherwise close the window of a double-clicked program without a word.
+        fatal(std::string("The graphics could not be started: ") + strata_status_string(created) + " (" + strata_last_error() +
+              "). Old Town Walk needs a graphics card with OpenGL 4.5; updating its driver often helps.", !a.headless && !scripted);
+        return 1;
+    }
     std::printf("Strata %s on %s\n", strata_version_string(), strata_gpu_description(engine));
 
     // A render has to come out the same for everyone, so only a window reads or writes saved settings, unless --settings names a file.
