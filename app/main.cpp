@@ -18,20 +18,20 @@
 
 #include "otw.h"
 #include "gamepad.h"
-#include "gamepad_sdl.h"
+#include "streetkit/app/gamepad_sdl.h"
 #include "exe_dir.h"
 #include "settings.h"
 #include "spot_panels.h"
 #include "streaming.h"
 #include "strata/strata.h"
 #include "tile.h"
-#include "tile_reader.h"
+#include "streetkit/app/tile_reader.h"
 #include "bike_view.h"
 #include "map_view.h"
 #include "guided_walk.h"
 #include "place_view.h"
 #include "places_panel.h"
-#include "script.h"
+#include "streetkit/app/script.h"
 #include "night_view.h"
 #include "sign_view.h"
 #include "tile_stream.h"
@@ -939,7 +939,10 @@ int main(int argc, char** argv) {
         return {true, static_cast<float>(stream.east(walker.x) - homeEast), static_cast<float>(stream.north(walker.z) - homeNorth), walker.yawDeg, walker.pitchDeg,
                 std::max(0.0f, walker.eyeY - stream.groundAt(walker.x, walker.z)), flying, bike.riding};
     };
-    auto current = [&]() -> otw::Settings { return {flySpeed, walkSpeed, stream.viewRadius(), sensitivity, fov, hud, invertLook, bikeSpeed, reduceMotion, mapOn, whereAmI(), panels.bookmarks().items(), saved.uiScale}; };
+    auto current = [&]() -> otw::Settings {
+        const otw::ViewSettings view = {flySpeed, walkSpeed, stream.viewRadius(), sensitivity, fov, hud, invertLook, saved.uiScale};
+        return {view, bikeSpeed, reduceMotion, mapOn, whereAmI(), panels.bookmarks().items()};
+    };
     otw::Settings beforeReset;
     float undoLeft = 0;  // seconds a second Backspace still undoes the first
     struct Spot { float x, z, yaw, pitch, eyeY; bool flying, riding; } beforeStart{};

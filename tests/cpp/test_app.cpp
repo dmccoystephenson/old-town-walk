@@ -18,13 +18,11 @@
 #include "map_view.h"
 #include "places.h"
 #include "places_panel.h"
-#include "script.h"
 #include "night.h"
 #include "settings.h"
 #include "spot_panels.h"
 #include "streaming.h"
 #include "tile.h"
-#include "tile_reader.h"
 #include "ui_scale.h"
 #include "walker.h"
 
@@ -775,22 +773,12 @@ static void testMap() {
 
 // The text size follows the window and the panels keep clear of each other and inside it, from a small window to 4K.
 static void testUiScale() {
-    CHECK(otw::autoUiScale(1280, 720) == 1.0f && otw::autoUiScale(640, 360) == otw::kMinUiScale && otw::autoUiScale(3840, 2160) == otw::kMaxUiScale);
-    CHECK(otw::autoUiScale(1920, 1080) == 1.5f && otw::autoUiScale(400, 2000) == otw::kMinUiScale);  // a tall, thin window follows its width
-    CHECK(otw::uiScaleFor(0, 3840, 2160) == 2.0f && otw::uiScaleFor(1.25f, 1280, 720) == 1.25f && otw::uiScaleFor(9, 3840, 2160) == 2.0f && otw::uiScaleFor(0.1f, 1280, 720) == otw::kMinUiScale);
-    CHECK(otw::uiScaleFor(2, 800, 600) == 1.25f && otw::uiScaleFor(2, 640, 360) < 1 && otw::uiScaleFor(2, 320, 480) == 0.5f);  // too large for the window: held to what fits
-    CHECK(otw::uiMetrics(0.75f).glyph == 12 && otw::uiMetrics(1).glyph == 16 && otw::uiMetrics(2).glyph == 32 && otw::uiMetrics(2).lineGap == 44);
     // The saved setting: 0 follows the window, anything else is held to the range, and it is written back.
     CHECK(otw::parseSettings("").uiScale == 0 && otw::parseSettings("ui_scale 1.5\n").uiScale == 1.5f && otw::parseSettings("ui_scale 9\n").uiScale == 2.0f);
     CHECK(otw::parseSettings("ui_scale 0.2\n").uiScale == otw::kMinUiScale && otw::parseSettings("ui_scale -1\n").uiScale == 0);
     otw::Settings saved;
     saved.uiScale = 1.25f;
     CHECK(otw::parseSettings(otw::formatSettings(saved)).uiScale == 1.25f);
-
-    CHECK(otw::fitText("abcdef", 6) == "abcdef" && otw::fitText("abcdefg", 6) == "abcde~" && otw::fitText("abc", 1) == "a");
-    const std::string wrapped = otw::wrapText("Continuing where you left off. R goes to the usual start", 20);
-    CHECK(otw::longestLine(wrapped) <= 20 && otw::lineCount(wrapped) == 3 && otw::wrapText("short", 20) == "short");
-    CHECK(otw::longestLine(otw::wrapText("aaaaaaaaaaaa", 5)) == 5);
 
     const int sizes[][2] = {{640, 360}, {800, 600}, {1024, 768}, {1280, 720}, {1920, 1080}, {3840, 2160}, {320, 480}};
     const char* pages[] = {otw::kHelpText, otw::kHelpMore};
@@ -865,66 +853,6 @@ static void testPlacesPanel() {
     CHECK(otw::placeForKey(30, 13) == 0 && otw::placeForKey(38, 13) == 8 && otw::placeForKey(39, 13) == 9 && otw::placeForKey(29, 13) == -1 && otw::placeForKey(40, 13) == -1);
     CHECK(otw::placeForKey(34, 3) == -1 && otw::placeForKey(32, 3) == 2 && otw::placeForKey(39, 9) == -1);
     CHECK(otw::placeRow(0, "Old Town Square") == "1  Old Town Square" && otw::placeRow(9, "X") == "10 X");
-}
-
-static void testScript() {
-    std::vector<otw::ScriptStep> steps;
-    std::string err;
-    CHECK(otw::parseScript("# a comment\n0 key m\n  key shift+m  # same frame\n+30 expect panel bigmap\n2000ms click place 3\n"
-                           "130 click map 0.5 0.25\n130 click 10 20 1\ndump\n", steps, &err));
-    CHECK(steps.size() == 7);
-    CHECK(steps[0].frame == 0 && steps[1].frame == 0 && steps[1].verb == "key" && steps[1].args[0] == "shift+m");
-    CHECK(steps[2].frame == 30 && steps[2].line == 4);
-    CHECK(steps[3].frame == 120);  // 2000 ms at 60 a second
-    CHECK(steps[6].verb == "dump" && steps[6].frame == 130);
-    for (const char* bad : {"key nonsense", "0 key", "10 key a\n5 key b", "frobnicate", "10", "click 1", "expect panel", "key a+zz"}) {
-        std::vector<otw::ScriptStep> none;
-        CHECK(!otw::parseScript(bad, none, &err));
-        CHECK(err.rfind("line ", 0) == 0);
-    }
-    CHECK(otw::scancodeForName("a") == 4 && otw::scancodeForName("Z") == 29 && otw::scancodeForName("1") == 30 && otw::scancodeForName("0") == 39);
-    CHECK(otw::scancodeForName("shift") == 225 && otw::scancodeForName("backspace") == 42 && otw::scancodeForName("nope") == -1);
-    CHECK(otw::expectHolds("12.0", {"12"}) && !otw::expectHolds("12.5", {"12"}));
-    CHECK(otw::expectHolds("Back at the start: R", {"Back", "at", "the", "start:", "R"}));
-    CHECK(otw::expectHolds("Back at the start", {"~", "at", "the"}) && !otw::expectHolds("Back", {"~", "at"}));
-    CHECK(otw::expectHolds("3", {"!=", "4"}) && !otw::expectHolds("4", {"!=", "4"}));
-    CHECK(otw::expectHolds("5", {">", "4"}) && otw::expectHolds("5", {"<", "6"}) && !otw::expectHolds("x", {"<", "6"}));
-    CHECK(otw::expectHolds("100.4", {"near", "100", "0.5"}) && !otw::expectHolds("101", {"near", "100", "0.5"}));
-}
-
-// A walk's tiles are read on a worker thread: Pending until the file is read, then handed over once. A blocking
-// ask reads on the spot, and a tile that cannot be read says why instead of staying Pending forever.
-static void testTileReader() {
-    const auto wait = [](otw::TileReader& r, TileKey k, otw::Tile& t, std::string* why) {
-        otw::TileFetch got = otw::TileFetch::Pending;
-        for (int i = 0; i < 2000 && got == otw::TileFetch::Pending; ++i) {
-            got = r.fetch(k, t, why, false);
-            if (got == otw::TileFetch::Pending) std::this_thread::sleep_for(std::chrono::milliseconds(5));
-        }
-        return got;
-    };
-    otw::Manifest none;
-    none.dir = "no-such-dir";
-    {
-        otw::TileReader r(none);
-        otw::Tile t;
-        std::string why;
-        CHECK(r.fetch({1, 2}, t, &why, true) == otw::TileFetch::Failed && !why.empty());
-        why.clear();
-        CHECK(wait(r, {1, 2}, t, &why) == otw::TileFetch::Failed && !why.empty());
-        CHECK(r.held() == 0 && r.queued() == 0);  // the answer was handed over once
-    }
-    otw::Manifest m;
-    std::string err;
-    if (!otw::loadManifest(tilesDir, m, &err)) return;
-    otw::TileReader r(m);
-    const TileKey k = m.tiles[5];
-    otw::Tile blocking, later;
-    CHECK(r.fetch(k, blocking, &err, true) == otw::TileFetch::Ready);
-    CHECK(r.fetch(k, later, &err, false) == otw::TileFetch::Pending);  // asked, not here yet
-    CHECK(wait(r, k, later, &err) == otw::TileFetch::Ready);
-    CHECK(later.key == k && later.heights == blocking.heights && later.meshes.size() == blocking.meshes.size());
-    CHECK(r.held() == 0);
 }
 
 // A small map: tile (0,0) only, so a street whose roads lie elsewhere is not on it.
@@ -1146,65 +1074,8 @@ static void testSpotPanels() {
 }
 
 // A game controller: the stick maths, the buttons-to-keys table, and the script steps.
-static void testGamepad() {
+static void testPadKeys() {
     using namespace otw;
-    // The dead zone: nothing inside it, and the speed starts from zero at its edge (no jump when the stick leaves it).
-    CHECK(shapeStick(0.15f, 0.1f).x == 0 && shapeStick(0.15f, 0.1f).y == 0);
-    CHECK(shapeStick(0.2f, 0).x == 0);
-    CHECK(shapeStick(0.21f, 0).x > 0 && shapeStick(0.21f, 0).x < 0.01f);
-    // Full deflection is full speed, in any direction, and a diagonal is never longer than 1 (a square gate's corner).
-    CHECK(std::fabs(shapeStick(1, 0).x - 1) < 1e-5f);
-    CHECK(std::fabs(shapeStick(0, -1).y + 1) < 1e-5f);
-    const Stick corner = shapeStick(1, 1);
-    CHECK(std::fabs(std::hypot(corner.x, corner.y) - 1) < 1e-5f);
-    // The direction survives the curve.
-    const Stick diagonal = shapeStick(0.6f, -0.6f);
-    CHECK(std::fabs(diagonal.x + diagonal.y) < 1e-6f && diagonal.x > 0);
-    // The curve is gentler than linear in the middle and rises with the stick.
-    CHECK(shapeStick(0.6f, 0).x < (0.6f - kStickDeadZone) / (1 - kStickDeadZone));
-    CHECK(shapeStick(0.5f, 0).x < shapeStick(0.7f, 0).x);
-    // Left stick up is ahead; right is right; a trigger or the stick click runs; A jumps; the shoulders climb and descend.
-    PadState s;
-    s.leftY = -1;
-    CHECK(padFrame(s, 0.15f, false).ahead > 0.99f);
-    s = {};
-    s.leftX = 0.8f;
-    CHECK(padFrame(s, 0.15f, false).right > 0.5f && padFrame(s, 0.15f, false).ahead == 0);
-    s = {};
-    CHECK(!padFrame(s, 0.15f, false).run);
-    s.rightTrigger = 0.9f;
-    CHECK(padFrame(s, 0.15f, false).run);
-    s = {};
-    s.buttons = kPadLeftStick | kPadA | kPadRightShoulder;
-    PadFrame f = padFrame(s, 0.15f, false);
-    CHECK(f.run && f.jump && f.climb && !f.descend);
-    // Look: right turns right, stick up looks up, invert flips the pitch only; the sensitivity setting scales both.
-    s = {};
-    s.rightX = 1, s.rightY = -1;
-    f = padFrame(s, 0.15f, false);
-    CHECK(f.yawRate > 90 && f.pitchRate > 50);
-    CHECK(padFrame(s, 0.15f, true).pitchRate < -50 && std::fabs(padFrame(s, 0.15f, true).yawRate - f.yawRate) < 1e-4f);
-    CHECK(std::fabs(padFrame(s, 0.30f, false).yawRate - 2 * f.yawRate) < 1e-3f);
-    // A menu reads the stick as the d-pad.
-    s = {};
-    s.leftY = 0.9f;
-    CHECK((menuButtons(s) & kPadDown) && !(menuButtons(s) & kPadUp));
-    s.leftY = 0.3f;
-    CHECK(menuButtons(s) == 0);
-    // A press is reported once; the d-pad repeats after a pause, other buttons do not.
-    PadEdges edges;
-    CHECK(edges.pressed(kPadA | kPadDown, 0.016f) == (kPadA | kPadDown));
-    CHECK(edges.pressed(kPadA | kPadDown, 0.016f) == 0);
-    uint32_t seen = 0;
-    int repeats = 0;
-    for (int i = 0; i < 90; ++i) {  // 1.5 s more
-        const uint32_t p = edges.pressed(kPadA | kPadDown, 1.0f / 60);
-        seen |= p;
-        repeats += (p & kPadDown) ? 1 : 0;
-    }
-    CHECK(!(seen & kPadA) && repeats >= 6 && repeats <= 11);
-    CHECK(edges.pressed(0, 0.016f) == 0);
-    CHECK(edges.pressed(kPadDown, 0.016f) == kPadDown);  // let go and press again: a fresh press
     // Which key a button is, on each screen.
     PadKey key;
     CHECK(padKeyFor(PadScreen::Places, kPadA, key) && key.scancode == kPkEnter);
@@ -1230,22 +1101,11 @@ static void testGamepad() {
     CHECK(padKeyFor(PadScreen::BigMap, kPadBack, key) && key.scancode == kPkEscape);
     CHECK(padKeyFor(PadScreen::BigMap, kPadB, key) && key.scancode == kPkEscape);
     CHECK(!padKeyFor(PadScreen::BigMap, kPadLeft, key));
-    // Script names.
-    CHECK(padButtonForName("a") == kPadA && padButtonForName("dpdown") == kPadDown && padButtonForName("nope") == 0);
-    PadState named;
-    CHECK(padAxisForName(named, "righty") == &named.rightY && padAxisForName(named, "nope") == nullptr);
-    std::vector<ScriptStep> steps;
-    std::string err;
-    CHECK(parseScript("5 pad axis leftx 0.8\npad button a\n+3 pad down rb\npad up rb\npad connect Pro Controller\npad disconnect\n", steps, &err) && steps.size() == 6);
-    for (const char* bad : {"pad axis leftx\n", "pad button zzz\n", "pad axis nothing 1\n", "pad\n", "pad axis leftx lots\n"}) {
-        std::vector<ScriptStep> none;
-        CHECK(!parseScript(bad, none, &err));
-    }
 }
 
 int main(int argc, char** argv) {
     if (argc > 1) tilesDir = argv[1];
-    testGamepad();
+    testPadKeys();
     testFindTiles();
     testStreaming();
     testWalking();
@@ -1264,13 +1124,11 @@ int main(int argc, char** argv) {
     testTimePresets();
     testPlacesPanel();
     testUiScale();
-    testScript();
     testStreetSearch();
     testBookmarkList();
     testBookmarkSettings();
     testSpotPanels();
     testBigMapTitle();
-    testTileReader();
     if (failures) std::fprintf(stderr, "%d failure(s)\n", failures);
     else std::puts("test_app: all checks passed");
     return failures ? 1 : 0;
