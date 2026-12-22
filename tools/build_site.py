@@ -45,6 +45,9 @@ def main(argv: list[str]) -> int:
     for name in ("preview.png", "apple-touch-icon.png", "favicon.svg"):
         shutil.copy(ROOT / "docs" / "images" / name, out / name)
     shutil.copy(tiles / "manifest.txt", out / "tiles" / "manifest.txt")
+    transit = tiles / "old-town.transit"  # the bus timetable, if it was built (tools/build_transit.py); the page works without it
+    if transit.exists():
+        (out / "tiles" / "old-town.transit.gz").write_bytes(gzipped(transit.read_bytes()))
     raw = packed = 0
     for tile in sorted(tiles.glob("*.tile")):
         data = tile.read_bytes()

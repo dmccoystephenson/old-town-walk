@@ -69,7 +69,7 @@ if(EMSCRIPTEN)
   set(_exports "_malloc,_free,_sk_init,_sk_restore,_sk_kit_version,_sk_resize,_sk_set_quality,_sk_set_camera,_sk_set_sun")
   string(APPEND _exports ",_sk_view_proj,_sk_stats,_sk_frame")
   string(APPEND _exports ",_otw_start,_otw_tile,_otw_step,_otw_toggle_fly,_otw_set_radius,_otw_status,_otw_jump,_otw_set_speeds,_otw_limit,_otw_go_to_start,_otw_travel,_otw_toggle_bike,_otw_set_bike_speed,_otw_set_fov")
-  string(APPEND _exports ",_otw_set_lamps,_otw_night")
+  string(APPEND _exports ",_otw_set_lamps,_otw_night,_otw_load_transit,_otw_set_clock,_otw_toggle_buses")
   target_link_options(old-town-walk-web PRIVATE
     -sMIN_WEBGL_VERSION=2 -sMAX_WEBGL_VERSION=2 -sENVIRONMENT=web -sMODULARIZE=1 -sEXPORT_NAME=createWalk
     -sSTACK_SIZE=1MB -sINITIAL_MEMORY=96MB
@@ -123,6 +123,13 @@ add_test(NAME render_map
 add_test(NAME render_big_map
   COMMAND $<TARGET_FILE:old-town-walk> --headless --width 640 --height 360 --big-map --yaw 90
           --tiles ${CMAKE_CURRENT_SOURCE_DIR}/build/tiles --screenshot ${CMAKE_CURRENT_BINARY_DIR}/big-map.png)
+# The test bus (tests/make_bus_fixture.py) drawn at noon on a fixed day, from the usual start: the timetable is read, two
+# buses are on the road and the render draws them.
+add_test(NAME render_buses
+  COMMAND $<TARGET_FILE:old-town-walk> --headless --width 640 --height 360 --yaw 90 --radius 300 --time 0.5 --buses --date 20261221
+          --transit ${CMAKE_CURRENT_SOURCE_DIR}/tests/script/buses.transit
+          --tiles ${CMAKE_CURRENT_SOURCE_DIR}/build/tiles --screenshot ${CMAKE_CURRENT_BINARY_DIR}/buses.png)
+set_tests_properties(render_buses PROPERTIES PASS_REGULAR_EXPRESSION "Bus timetable: 18 trips on 20261221")
 add_test(NAME render_places
   COMMAND $<TARGET_FILE:old-town-walk> --headless --width 640 --height 480 --places --yaw 90
           --tiles ${CMAKE_CURRENT_SOURCE_DIR}/build/tiles --screenshot ${CMAKE_CURRENT_BINARY_DIR}/places.png)
@@ -136,7 +143,7 @@ add_test(NAME render_streets
 add_test(NAME render_bookmarks
   COMMAND $<TARGET_FILE:old-town-walk> --headless --width 640 --height 480 --bookmarks --settings ${CMAKE_CURRENT_SOURCE_DIR}/tests/cpp/bookmarks.txt
           --tiles ${CMAKE_CURRENT_SOURCE_DIR}/build/tiles --screenshot ${CMAKE_CURRENT_BINARY_DIR}/bookmarks.png)
-set_tests_properties(render_walk render_fly render_continue render_map render_big_map render_places render_guided render_streets render_bookmarks PROPERTIES ENVIRONMENT "LIBGL_ALWAYS_SOFTWARE=1;GALLIUM_DRIVER=llvmpipe")
+set_tests_properties(render_buses render_walk render_fly render_continue render_map render_big_map render_places render_guided render_streets render_bookmarks PROPERTIES ENVIRONMENT "LIBGL_ALWAYS_SOFTWARE=1;GALLIUM_DRIVER=llvmpipe")
 
 # A program that cannot start says why and what to try. On Windows the same words go into a message box, which a test cannot
 # answer, so the window cases run where there is no such box.
@@ -158,9 +165,14 @@ foreach(_script ${_scripts})
   if(NOT EXISTS ${_settings})
     set(_settings ${CMAKE_CURRENT_BINARY_DIR}/no-settings.txt)
   endif()
+  # NAME.transit, if there, is the bus timetable it plays against, on a fixed day.
+  set(_transit)
+  if(EXISTS ${CMAKE_CURRENT_SOURCE_DIR}/tests/script/${_name}.transit)
+    set(_transit --transit ${CMAKE_CURRENT_SOURCE_DIR}/tests/script/${_name}.transit --date 20261221)
+  endif()
   add_test(NAME script_${_name}
     COMMAND $<TARGET_FILE:old-town-walk> --script ${_script} --settings ${_settings} --width 640 --height 360
-            --tiles ${CMAKE_CURRENT_SOURCE_DIR}/build/tiles)
+            --tiles ${CMAKE_CURRENT_SOURCE_DIR}/build/tiles ${_transit})
   set_tests_properties(script_${_name} PROPERTIES ENVIRONMENT "LIBGL_ALWAYS_SOFTWARE=1;GALLIUM_DRIVER=llvmpipe")
 endforeach()
 

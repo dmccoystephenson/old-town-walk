@@ -1,0 +1,17 @@
+# V shows and hides the buses. The test timetable (buses.transit) has two buses on the road at noon, 10 m from the start.
+0 key esc
+0 expect buses off
+0 expect bus_near !~ TEST
+10 key 2
+10 key v
+20 expect buses on
+20 expect status ~ Buses on
+30 expect buses_shown > 0
+30 expect bus_near ~ TEST
+30 expect bus_next ~ Test Stop B
+# Hidden again: none are kept, and the panel names none.
+40 key v
+50 expect buses off
+50 expect status ~ Buses hidden
+60 expect buses_shown 0
+60 expect bus_near !~ TEST

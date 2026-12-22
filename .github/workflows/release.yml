@@ -22,6 +22,9 @@ jobs:
           uv run --python 3.12 old-town-walk build
           cmake -S . -B build/app
           cmake --build build/app --config Release --parallel --target old-town-walk
+      - name: Build the bus timetable (the game runs without it, so a feed outage does not stop a release)
+        continue-on-error: true
+        run: uv run --python 3.12 python tools/build_transit.py
       - name: The program needs no runtime and names no debug path
         run: uv run --python 3.12 --with pefile python tools/check_exe.py build\app\Release\old-town-walk.exe
       - name: Assemble the download
