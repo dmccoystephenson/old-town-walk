@@ -239,6 +239,7 @@
       <dt>R</dt><dd>Back to the start, and again to go back</dd>
       <dt>P</dt><dd>Save a picture of the view</dd>
       <dt>L</dt><dd>Share a link to this spot</dd>
+      <dt>C, Shift+C</dt><dd>Next weather (auto, clear, overcast, rain, snow, fog); next season (Shift+C)</dd>
       <dt>G</dt><dd>Places: the list of landmarks (G again closes it)</dd>
       <dt>T, Shift+T</dt><dd>Walk the landmarks, and skip to the next one (T); stop the walk (Shift+T)</dd>
       <dt>, .</dt><dd>Mouse sensitivity</dd>
@@ -301,6 +302,18 @@
       <button data-time="1" aria-label="Noon" title="Noon (2)">Noon</button>
       <button data-time="2" aria-label="Dusk" title="Dusk (3)">Dusk</button>
       <button data-time="3" aria-label="Night" title="Night (4)">Night</button>
+    </div>
+    <div class="setting" role="group" aria-labelledby="weatherName">
+      <span id="weatherName">Weather</span>
+      <button id="weatherDown" aria-label="Previous weather">&minus;</button>
+      <output id="weatherValue"></output>
+      <button id="weatherUp" aria-label="Next weather">+</button>
+    </div>
+    <div class="setting" role="group" aria-labelledby="seasonName">
+      <span id="seasonName">Season</span>
+      <button id="seasonDown" aria-label="Previous season">&minus;</button>
+      <output id="seasonValue"></output>
+      <button id="seasonUp" aria-label="Next season">+</button>
     </div>
     <div class="setting" id="sensitivityRow" role="group" aria-labelledby="sensitivityName">
       <span id="sensitivityName">Mouse sensitivity</span>

@@ -1,0 +1,28 @@
+# C steps the weather, Shift+C the season, round the end; the choices are kept in the settings file. No settings: both Auto.
+0 expect weather Auto
+0 expect season Auto
+0 key c
+0 expect weather Clear
+0 expect sky Clear
+0 expect status ~ Weather: Clear
+10 key c
+10 key c
+10 expect weather Rain
+10 expect sky Rain
+10 key c
+10 expect weather Snow
+10 expect snow_cover 1
+10 expect status ~ Weather: Snow
+20 key shift+c
+20 expect season Spring
+20 expect status ~ Season: Spring
+20 key shift+c
+20 key shift+c
+20 key shift+c
+20 expect season Winter
+30 key shift+c
+30 expect season Auto
+30 key c
+30 key c
+30 expect weather Auto
+30 expect status ~ by the date

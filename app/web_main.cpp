@@ -21,6 +21,7 @@
 #include "sign_view.h"
 #include "tile_stream.h"
 #include "walker.h"
+#include "weather_view.h"
 
 namespace {
 
@@ -32,6 +33,7 @@ constexpr double kUploadBudgetMs = 2;  // a tile arrives over several frames, a 
 constexpr float kReadyRadius = 150.0f;
 // And around a place the player travels to, before they are set down on it.
 constexpr float kArriveRadius = 60.0f;
+constexpr float kViewFar = 1600.0f;  // the camera's far plane in clear air; weather brings it in (haze)
 
 struct Game {
     otw::Manifest manifest;
@@ -53,6 +55,11 @@ struct Game {
     otw::Buses buses;
     float dayFraction = 0.5f;  // the page's clock, 0 midnight, 0.5 noon
     std::string busNear, busNext;
+    otw::WeatherView weather;
+    otw::Conditions conditions;
+    int weatherChoice = 0, seasonChoice = 0;  // a WeatherChoice and a SeasonChoice: 0 is Auto, by the date
+    otw::Date date = otw::today();
+    std::string weatherStatus;
     otw::Bike bike;
     bool hurrying = false;  // this frame, with Shift or a full stick
     bool arriving = false;  // travelled, and waiting for the map to load there
@@ -75,6 +82,13 @@ otw::TileFetch fetchTile(otw::TileKey k, otw::Tile& out, std::string*) {
     return otw::TileFetch::Pending;
 }
 
+// The sky and the season for the choices and the date: the tiles are painted for them, and the trees dressed.
+void applyWeather() {
+    game->conditions = otw::conditionsFor(static_cast<otw::WeatherChoice>(game->weatherChoice), static_cast<otw::SeasonChoice>(game->seasonChoice),
+                                          game->date, game->manifest.latitude, otw::fortCollinsClimate());
+    if (game->stream) game->stream->setConditions(game->conditions);
+}
+
 void makeStream(StrataEngine* engine, float radius) {
     otw::StreamConfig config;
     config.loadRadius = radius;
@@ -82,6 +96,8 @@ void makeStream(StrataEngine* engine, float radius) {
     config.uploadBudgetMs = kUploadBudgetMs;
     config.reservedMeshes += otw::kBusMeshes;  // the buses' pool is not the ground's to take
     game->stream = std::make_unique<otw::Stream>(engine, game->manifest, game->origin, config, fetchTile);
+    game->weather.create(engine);
+    applyWeather();
 }
 
 // The kit's camera orbits a target; one metre out, looking back through the target, it is an eye.
@@ -130,7 +146,10 @@ void strata_kit_configure(strata_kit::Options& o) {
 // Runs at the start and again after a lost context: nothing survives on the new one, so tiles load
 // again, from the browser's cache.
 void strata_kit_engine_ready(strata_kit::Host& h) {
-    if (game && game->stream) game->stream->restart(h.engine);
+    if (game && game->stream) {
+        game->stream->restart(h.engine);
+        game->weather.restart(h.engine);
+    }
     if (game) game->buses.release(h.engine);
 }
 
@@ -142,6 +161,10 @@ void strata_kit_build(strata_kit::Host& h, double) {
     const float share = h.quality == 0 ? 0.4f : h.quality == 1 ? 0.7f : 1.0f;
     const auto& trees = game->stream->treesNear(viewer.x, viewer.z, otw::treeReach(above) * share);
     h.items.insert(h.items.end(), trees.begin(), trees.end());
+#if STRATA_ABI_MINOR >= 13
+    const auto& branches = game->stream->branches();   // the crowns of bare trees, filled in by treesNear
+    h.wideLines[STRATA_LINES_ROUND_CAPS].insert(h.wideLines[STRATA_LINES_ROUND_CAPS].end(), branches.begin(), branches.end());
+#endif
     const auto& signs = game->signs.items();
     h.items.insert(h.items.end(), signs.begin(), signs.end());
     for (const otw::SignView::Label& l : game->signs.labels()) h.label(l.at[0], l.at[1], l.at[2], l.text.c_str(), otw::kSignPixels);
@@ -161,7 +184,14 @@ void strata_kit_build(strata_kit::Host& h, double) {
     h.points.insert(h.points.end(), game->buses.glow().begin(), game->buses.glow().end());
     float moonlight[3];
     night.lift(moonlight);
-    h.ambientLift = {moonlight[0], moonlight[1], moonlight[2]};
+    const otw::Atmosphere& air = game->weather.atmosphere();
+    h.ambientLift = {moonlight[0] + air.ambientLift[0], moonlight[1] + air.ambientLift[1], moonlight[2] + air.ambientLift[2]};
+    h.ambientTint = {air.ambientTint[0], air.ambientTint[1], air.ambientTint[2]};
+    h.sunIntensity = air.sunIntensity;
+    h.sunTint = {air.sunTint[0], air.sunTint[1], air.sunTint[2]};
+    h.opts.farPlane = air.farPlane;
+    h.lines.insert(h.lines.end(), game->weather.lines().begin(), game->weather.lines().end());
+    h.points.insert(h.points.end(), game->weather.points().begin(), game->weather.points().end());
 }
 
 extern "C" {
@@ -271,6 +301,9 @@ EMSCRIPTEN_KEEPALIVE const float* otw_step(float dt, float ahead, float right, f
         game->night.update(s, w, game->flying, static_cast<size_t>(h.tier().maxLights));
     }
     game->night.tick(dt);
+    game->weather.aim(game->conditions.sky, strata_kit::host().sunElevation, kViewFar, w.eyeY - s.groundAt(w.x, w.z));
+    const float eye[3] = {w.x, w.eyeY + w.hop, w.z};
+    game->weather.update(dt, eye);
     if (game->placed && game->signFrames++ % 15 == 0) game->signs.update(game->manifest.streets, s, w, game->flying);
     if (game->placed && !game->arriving && game->signFrames % 15 == 1) game->places.update(game->manifest.places, s, w, game->flying);
     if (game->placed) game->buses.update(s, w, game->dayFraction, game->night.level());
@@ -364,6 +397,35 @@ EMSCRIPTEN_KEEPALIVE void otw_set_fov(float degrees) {
 // The lamps and lit windows, off for a comparison. Takes effect at the next look, a few frames on.
 EMSCRIPTEN_KEEPALIVE void otw_set_lamps(int on) {
     if (game) game->night.setOn(on != 0);
+}
+
+// The weather and the season, as the numbers of otw::WeatherChoice and otw::SeasonChoice (0 is Auto: by the date).
+EMSCRIPTEN_KEEPALIVE void otw_set_weather(int weather, int season) {
+    if (!game) return;
+    game->weatherChoice = std::clamp(weather, 0, otw::kWeatherChoices - 1);
+    game->seasonChoice = std::clamp(season, 0, otw::kSeasonChoices - 1);
+    applyWeather();
+}
+
+// The day Auto goes by, for the page's tests and for a shared link; the page's own clock otherwise.
+EMSCRIPTEN_KEEPALIVE void otw_set_date(int year, int month, int day) {
+    if (!game) return;
+    const otw::Date date{year, month, day};
+    if (otw::civilFromDays(otw::daysFromCivil(date)) == date) game->date = date;
+    applyWeather();
+}
+
+// For the page and its tests: what the sky is, what lies on the ground, and what the weather puts in a frame.
+EMSCRIPTEN_KEEPALIVE const char* otw_weather() {
+    if (!game || !game->stream) return "{}";
+    const otw::Atmosphere& air = game->weather.atmosphere();
+    char text[260];
+    std::snprintf(text, sizeof text, "{\"sky\":\"%s\",\"snow\":%.2f,\"day\":%.0f,\"far\":%.0f,\"veil\":%.2f,\"lines\":%d,\"points\":%d,\"repainting\":%d}",
+                  otw::skyName(game->conditions.sky), static_cast<double>(game->conditions.snowCover), static_cast<double>(game->conditions.day),
+                  static_cast<double>(air.farPlane), static_cast<double>(air.veil[3]), static_cast<int>(game->weather.lines().size()),
+                  static_cast<int>(game->weather.points().size()), game->stream->repainting());
+    game->weatherStatus = text;
+    return game->weatherStatus.c_str();
 }
 
 // For the page's tests: how far night has come, and what the lamps put in a frame.
