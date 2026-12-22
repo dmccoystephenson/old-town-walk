@@ -38,6 +38,7 @@
 #include "sign_view.h"
 #include "tile_stream.h"
 #include "walker.h"
+#include "weather_view.h"
 
 #ifdef _WIN32
 #define WIN32_LEAN_AND_MEAN
@@ -52,10 +53,11 @@ using otw::Clock;
 using otw::Stream;
 double ms(Clock::time_point from) { return otw::msSince(from); }
 
-constexpr int kA = 4, kB = 5, kD = 7, kE = 8, kF = 9, kH = 11, kI = 12, kR = 21, kZ = 29, k9 = 38, k0 = 39, kBackspace = 42, kTab = 43, kMinus = 45, kEquals = 46, kComma = 54, kPeriod = 55, kPageUp = 75, kPageDown = 78, kP = 19, kQ = 20, kSpace = 44, kLeftCtrl = 224, kS = 22, kW = 26, kEscape = 41, kLeftBracket = 47, kRightBracket = 48, kM = 16, kG = 10, kT = 23, kEnter = 40, kSlash = 56, kK = 14,
-              kV = 25, kRight = 79, kLeft = 80, kDown = 81, kUp = 82;
+constexpr int kA = 4, kB = 5, kD = 7, kE = 8, kF = 9, kH = 11, kI = 12, kR = 21, kZ = 29, k9 = 38, k0 = 39, kBackspace = 42, kTab = 43, kMinus = 45, kEquals = 46, kComma = 54, kPeriod = 55, kPageUp = 75, kPageDown = 78, kP = 19, kQ = 20, kSpace = 44, kLeftCtrl = 224, kS = 22, kW = 26, kEscape = 41, kLeftBracket = 47, kRightBracket = 48, kM = 16, kG = 10, kT = 23, kEnter = 40, kSlash = 56, kK = 14, kC = 6, kV = 25,
+              kRight = 79, kLeft = 80, kDown = 81, kUp = 82;
 
 constexpr size_t kPointLights = 8;
+constexpr float kViewFar = 1600.0f;  // the camera's far plane in clear air; weather brings it in (haze)
 
 constexpr const char* kUsage =
     "old-town-walk: walk or fly through Old Town Fort Collins\n"
@@ -67,8 +69,11 @@ constexpr const char* kUsage =
     "  --east M --north M start this far from the usual start\n"
     "  --yaw D --pitch D  start facing this way; yaw 0 is north, 90 is east\n"
     "  --time T           time of day, 0 to 1 (default 0.45)\n"
-    "  --buses            draw the buses in a --headless render (a window draws them); --date YYYYMMDD picks the timetable day\n"
+    "  --buses            draw the buses in a --headless render (a window draws them)\n"
     "  --transit FILE     the bus timetable (default: old-town.transit in the tiles folder)\n"
+    "  --weather W        auto, clear, overcast, rain, snow or fog (default: your saved choice; auto follows the date)\n"
+    "  --season S         auto, spring, summer, autumn or winter (default: your saved choice; auto follows the date)\n"
+    "  --date YYYY-MM-DD  the day that auto weather, seasons and the bus timetable go by (default: today)\n"
     "  --help-panel       draw the help (--help-more: its second page) in a --headless render\n"
     "  --ui-scale S       text and panel size, 0.75 to 2 (default: follows the window; or ui_scale in the settings)\n"
     "  --map, --big-map   draw the corner map, or the large one, in a --headless render\n"
@@ -100,13 +105,15 @@ struct Args {
     std::string tiles, screenshot, settings, script;  // tiles: from --tiles, or found beside the program
     bool bike = false, fly = false;
     float altitude = 60;  // metres above the ground when --fly starts
+    int weather = -1, season = -1;  // --weather and --season as a WeatherChoice and SeasonChoice; -1: the saved one
+    otw::Date date = otw::today();
     float time = 0.45f, yaw = otw::kStartYaw, pitch = 0, radius = 700, walkAhead = 0, east = 0, north = 0, passEast = 0, passNorth = 0;
     int width = 1280, height = 720, bench = 0, cascades = 4;
     bool headless = false, run = false, hud = false, radiusGiven = false, map = false, bigMap = false, placesPanel = false, guided = false, bookmarksPanel = false;
     std::string streetQuery;  // a street search to draw in a render
     bool streetsPanel = false;
     bool buses = false;  // --buses: a headless render draws them (they depend on the date, so a render has to ask)
-    int date = 0;        // --date: the timetable day, yyyymmdd; 0 is today in Colorado
+    int busDate = 0;     // --date as yyyymmdd, the timetable day; 0 is today in Colorado
     std::string transit;
     bool helpPanel = false, helpMore = false;  // the help page in a --headless render (its second page for --help-more)
     float uiScale = 0;  // --ui-scale: text and panel size, 0.75 to 2 (0: follow the window, or the saved setting)
@@ -154,9 +161,28 @@ bool parse(int argc, char** argv, Args& a) {
         auto val = [&]() -> const char* { return argv[++i]; };
         if (k == "--tiles") a.tiles = val();
         else if (k == "--buses") a.buses = true;
-        else if (k == "--date") a.date = std::atoi(val());
         else if (k == "--transit") a.transit = val();
         else if (k == "--time") a.time = static_cast<float>(std::atof(val()));
+        else if (k == "--weather" || k == "--season") {
+            const bool weather = k == "--weather";
+            const int found = otw::choiceNamed(val(), weather ? otw::kWeatherChoices : otw::kSeasonChoices,
+                                               [&](int c) { return weather ? otw::weatherName(static_cast<otw::WeatherChoice>(c)) : otw::seasonName(static_cast<otw::SeasonChoice>(c)); });
+            if (found < 0) {
+                std::fprintf(stderr, "old-town-walk: %s takes %s (--help lists the options)\n", k.c_str(),
+                             weather ? "auto, clear, overcast, rain, snow or fog" : "auto, spring, summer, autumn or winter");
+                return false;
+            }
+            (weather ? a.weather : a.season) = found;
+        }
+        else if (k == "--date") {
+            std::string day = val();
+            if (day.size() == 8 && day.find('-') == std::string::npos) day = day.substr(0, 4) + "-" + day.substr(4, 2) + "-" + day.substr(6);
+            if (!otw::parseDate(day.c_str(), a.date)) {
+                std::fprintf(stderr, "old-town-walk: --date takes a day like 2026-10-15\n");
+                return false;
+            }
+            a.busDate = a.date.year * 10000 + a.date.month * 100 + a.date.day;
+        }
         else if (k == "--yaw") a.yaw = static_cast<float>(std::atof(val())), a.placed = true;
         else if (k == "--pitch") a.pitch = static_cast<float>(std::atof(val())), a.placed = true;
         else if (k == "--fly") a.fly = a.placed = true;
@@ -303,6 +329,20 @@ int main(int argc, char** argv) {
         return reader.fetch(k, t, why, blockingReads);
     });
 
+    // A render with no settings file has to come out the same on every day, so it is a clear summer day unless it says otherwise.
+    const bool plainRender = a.headless && a.settings.empty();
+    int weatherChoice = a.weather >= 0 ? a.weather : plainRender ? static_cast<int>(otw::WeatherChoice::Clear) : saved.weather;
+    int seasonChoice = a.season >= 0 ? a.season : plainRender ? static_cast<int>(otw::SeasonChoice::Summer) : saved.season;
+    otw::Conditions conditions;
+    otw::WeatherView weather;
+    if (!weather.create(engine)) std::fprintf(stderr, "old-town-walk: no sky veil: weather draws without one\n");
+    auto setWeather = [&] {
+        conditions = otw::conditionsFor(static_cast<otw::WeatherChoice>(weatherChoice), static_cast<otw::SeasonChoice>(seasonChoice), a.date,
+                                        manifest.latitude, otw::fortCollinsClimate());
+        stream.setConditions(conditions);
+    };
+    setWeather();
+
     otw::Walker walker;
     walker.x = static_cast<float>(startEast - origin.ix * static_cast<double>(manifest.tileSize));
     walker.z = static_cast<float>((origin.iy + 1) * static_cast<double>(manifest.tileSize) - startNorth);
@@ -363,11 +403,12 @@ int main(int argc, char** argv) {
     otw::Buses buses;
     {
         std::string why;
-        if (buses.load(a.tiles, a.transit, &why)) std::printf("Bus timetable: %zu trips on %d\n", buses.tripsToday(), a.date ? a.date : buses.date());
+        if (buses.load(a.tiles, a.transit, &why)) std::printf("Bus timetable: %zu trips on %d\n", buses.tripsToday(), a.busDate ? a.busDate : buses.date());
         else if (!a.transit.empty()) std::fprintf(stderr, "old-town-walk: %s\n", why.c_str());
-        buses.setDate(a.date);
+        buses.setDate(a.busDate);
         buses.setOn(!a.headless || scripted ? !scripted : a.buses);  // a render draws them when asked; a script starts without
     }
+    float frameDt = 1.0f / 60.0f;  // the last frame's length, for what falls and fades
     otw::Bike bike;
     float bikeSpeed = saved.bikeSpeed;
     auto writeLines = [&](float x, float y, const std::string& text, const float color[4]) -> bool {
@@ -663,6 +704,16 @@ int main(int argc, char** argv) {
                (points.empty() || check(strata_submit_points(engine, points.data(), static_cast<int32_t>(points.size())), "lamps")) &&
                (buses.glow().empty() || check(strata_submit_points(engine, buses.glow().data(), static_cast<int32_t>(buses.glow().size())), "bus lights"));
     };
+    auto drawBranches = [&]() -> bool {  // the crowns of the bare trees: the stream filled these in with the trees it handed out
+        const auto& branches = stream.branches();
+        return branches.empty() || check(strata_submit_wide_lines(engine, branches.data(), static_cast<int32_t>(branches.size()), STRATA_LINES_ROUND_CAPS), "branches");
+    };
+    auto drawWeather = [&]() -> bool {
+        const auto& lines = weather.lines();
+        const auto& points = weather.points();
+        return (lines.empty() || check(strata_submit_lines(engine, lines.data(), static_cast<int32_t>(lines.size())), "rain")) &&
+               (points.empty() || check(strata_submit_points(engine, points.data(), static_cast<int32_t>(points.size())), "snow"));
+    };
     auto startOrSkipWalk = [&] {
         if (!walk.active()) {
             if (walk.start(manifest.places.size())) say("Guided walk: " + std::to_string(manifest.places.size()) + " landmarks. T skips one, Shift+T stops");
@@ -706,22 +757,27 @@ int main(int argc, char** argv) {
         const float tilt = (reduceMotion ? 0.0f : bike.lean) * 3.14159265f / 180.0f, side = walker.yawDeg * 3.14159265f / 180.0f;
         const float up[3] = {std::cos(side) * std::sin(tilt), std::cos(tilt), std::sin(side) * std::sin(tilt)};
         StrataCamera c{};
-        strata_camera_look_at(eye, look, up, fov * zoom, static_cast<float>(w) / static_cast<float>(std::max(1, h)), 0.1f, 1600.0f, &c);
+        weather.aim(conditions.sky, otw::sunElevation(light.time_of_day, light.latitude_degrees), kViewFar,
+                     walker.eyeY - stream.groundAt(walker.x, walker.z));
+        weather.update(frameDt, eye);
+        const otw::Atmosphere& air = weather.atmosphere();
+        strata_camera_look_at(eye, look, up, fov * zoom, static_cast<float>(w) / static_cast<float>(std::max(1, h)), 0.1f, air.farPlane, &c);
         camera = c;
         StrataFrameDesc fd{};
         fd.clear_flags = STRATA_CLEAR_COLOR | STRATA_CLEAR_DEPTH | STRATA_CLEAR_SKY;
         const auto& trees = stream.treesNear(walker.x, walker.z, otw::treeReach(walker.eyeY - stream.groundAt(walker.x, walker.z)));
         const auto& lamps = night.lights();
-        const float noTint[3] = {1, 1, 1};
         float moonlight[3];
         night.lift(moonlight);
         buses.upload(engine);  // a mesh Strata has no room for just leaves that bus out
+        for (int i = 0; i < 3; ++i) moonlight[i] += air.ambientLift[i];
         return check(strata_set_camera(engine, &c), "camera") && check(strata_set_lighting(engine, &light), "lighting") &&
-               check(strata_set_ambient(engine, noTint, moonlight), "ambient") &&
+               check(strata_set_ambient(engine, air.ambientTint, moonlight), "ambient") &&
+               check(strata_set_sun_intensity(engine, air.sunIntensity, air.sunTint), "sun") &&
                check(strata_set_point_lights(engine, lamps.data(), static_cast<int32_t>(lamps.size())), "lamp lights") &&
                check(strata_begin_frame(engine, &fd), "begin_frame") &&
                check(strata_submit_primitives(engine, trees.data(), static_cast<int32_t>(trees.size())), "trees") &&
-               drawLamps() && (menuOpen() || (drawSigns() && drawPlaces())) && drawBike() && overlay() &&
+               drawBranches() && drawLamps() && drawWeather() && (menuOpen() || (drawSigns() && drawPlaces())) && drawBike() && overlay() &&
                check(strata_end_frame(engine), "end_frame");
     };
     auto walkableHere = [&](float x, float z) { return stream.walkable(x, z); };
@@ -982,7 +1038,7 @@ int main(int argc, char** argv) {
                 std::max(0.0f, walker.eyeY - stream.groundAt(walker.x, walker.z)), flying, bike.riding};
     };
     auto current = [&]() -> otw::Settings {
-        const otw::ViewSettings view = {flySpeed, walkSpeed, stream.viewRadius(), sensitivity, fov, hud, invertLook, saved.uiScale};
+        const otw::ViewSettings view = {flySpeed, walkSpeed, stream.viewRadius(), sensitivity, fov, hud, invertLook, saved.uiScale, weatherChoice, seasonChoice};
         return {view, bikeSpeed, reduceMotion, mapOn, whereAmI(), panels.bookmarks().items()};
     };
     otw::Settings beforeReset;
@@ -1027,7 +1083,9 @@ int main(int argc, char** argv) {
                 {"from_start_m", f(std::hypot(stream.east(walker.x) - resetEast, stream.north(walker.z) - resetNorth))},
                 {"mode", flying ? "fly" : bike.riding ? "bike" : "walk"},
                 {"buses", !buses.available() ? "none" : buses.on() ? "on" : "off"}, {"buses_shown", std::to_string(buses.shown())}, {"bus_near", buses.nearText()}, {"bus_next", buses.nextText()},
-                {"time", f(light.time_of_day)}, {"panel", panel}, {"help_page", std::to_string(helpPage)},
+                {"time", f(light.time_of_day)}, {"weather", otw::weatherName(static_cast<otw::WeatherChoice>(weatherChoice))},
+                {"season", otw::seasonName(static_cast<otw::SeasonChoice>(seasonChoice))}, {"sky", otw::skyName(conditions.sky)},
+                {"snow_cover", f(conditions.snowCover)}, {"panel", panel}, {"help_page", std::to_string(helpPage)},
                 {"map_corner", yes(mapOn)}, {"hud", yes(hud)}, {"mouse_held", yes(mouseHeld)},
                 {"walk_active", yes(walk.active())}, {"walk_next", std::to_string(walk.active() ? static_cast<int>(walk.next()) : -1)},
                 {"walk_count", std::to_string(walk.count())}, {"place_sel", std::to_string(placeSel)},
@@ -1225,6 +1283,11 @@ int main(int argc, char** argv) {
                     if (helpOpen) helpOpen = helpAtStart = false;  // close what is on top first
                     else if (mouseHeld) holdMouse(false);
                     else running = false;
+                } else if (e.scancode == kC) {
+                    if (held[225] || held[229]) seasonChoice = otw::stepChoice(seasonChoice, 1, otw::kSeasonChoices);
+                    else weatherChoice = otw::stepChoice(weatherChoice, 1, otw::kWeatherChoices);
+                    setWeather();
+                    say(otw::weatherText(weatherChoice, seasonChoice, conditions));
                 } else if (e.scancode == kF) {
                     toggleFlight();
                 } else if (e.scancode == kB) {
@@ -1380,6 +1443,7 @@ int main(int argc, char** argv) {
         const auto now = Clock::now();
         const float elapsed = scripted ? 1.0f / 60.0f : std::chrono::duration<float>(now - last).count(), dt = otw::frameStep(elapsed);
         last = now;
+        frameDt = dt;
         if (elapsed > 0) fps += (1.0f / elapsed - fps) * std::min(1.0f, elapsed * 2);  // about half a second of smoothing
         noteLeft -= dt;
         undoLeft -= dt;

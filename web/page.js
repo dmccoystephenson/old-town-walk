@@ -21,7 +21,9 @@
   const SENSITIVITY = [0.03, 0.6];
   const FOV = [40, 110], FOV_STEP = 5, ZOOMED = 0.3;
   const clamp = (v, [low, high]) => Math.min(high, Math.max(low, v));
-  const DEFAULTS = {fly: 20, walk: 1.4, ride: 12, view: coarse ? 500 : 700, sensitivity: MOUSE_DEG, fov: 70, invert: false, status: true, details: false};
+  // The choices, in the order of streetkit's WeatherChoice and SeasonChoice (weather.h). Auto goes by the date.
+  const WEATHERS = ["Auto", "Clear", "Overcast", "Rain", "Snow", "Fog"], SEASONS = ["Auto", "Spring", "Summer", "Autumn", "Winter"];
+  const DEFAULTS = {fly: 20, walk: 1.4, ride: 12, view: coarse ? 500 : 700, sensitivity: MOUSE_DEG, fov: 70, invert: false, status: true, details: false, weather: 0, season: 0};
   DEFAULTS.map = !coarse || Math.min(innerWidth, innerHeight) >= 360;  // the smallest phones start with the view to themselves
   const settings = {...DEFAULTS};
   function loadSettings() {
@@ -38,6 +40,13 @@
     settings.status = saved.status !== false;
     settings.details = saved.details === true;
     settings.map = typeof saved.map === "boolean" ? saved.map : DEFAULTS.map;
+    const choice = (v, names) => (Number.isInteger(v) && v >= 0 && v < names.length ? v : 0);
+    settings.weather = choice(saved.weather, WEATHERS);
+    settings.season = choice(saved.season, SEASONS);
+    // A link or a test can ask for a look, without keeping it: ?weather=snow&season=winter&date=2026-10-15
+    const named = (value, names) => names.findIndex((n) => n.toLowerCase() === (value || "").toLowerCase());
+    if (named(search.get("weather"), WEATHERS) >= 0) settings.weather = named(search.get("weather"), WEATHERS);
+    if (named(search.get("season"), SEASONS) >= 0) settings.season = named(search.get("season"), SEASONS);
   }
   function keepSettings() {
     stored.set("old-town-walk-settings", JSON.stringify(settings));
@@ -51,6 +60,20 @@
     mod._otw_set_speeds(settings.fly, settings.walk);
     mod._otw_set_bike_speed(settings.ride);
     mod._otw_set_radius(parseFloat(search.get("reach")) || settings.view);
+    const date = /^(\d{4})-(\d{2})-(\d{2})$/.exec(search.get("date") || "") || [];
+    if (date.length) mod._otw_set_date(+date[1], +date[2], +date[3]);
+    else { const now = new Date(); mod._otw_set_date(now.getFullYear(), now.getMonth() + 1, now.getDate()); }
+    mod._otw_set_weather(settings.weather, settings.season);
+  }
+
+  // C steps the weather, Shift+C the season; both say what they came to, and for Auto what the date makes of it.
+  function changeWeather(season) {
+    const key = season ? "season" : "weather", names = season ? SEASONS : WEATHERS;
+    settings[key] = (settings[key] + 1) % names.length;
+    applySettings();
+    keepSettings();
+    const sky = JSON.parse(mod.UTF8ToString(mod._otw_weather())).sky;
+    note(`Weather: ${WEATHERS[settings.weather]}${settings.weather === 0 ? `, ${sky} today` : ""}. Season: ${SEASONS[settings.season]}${settings.season === 0 ? " by the date" : ""}`);
   }
 
   let mod = null, kit = null, sunTime = MIDSUMMER_AFTERNOON, flying = false, riding = false, shown = false, failed = false;
@@ -343,6 +366,8 @@
     $("viewValue").textContent = `${settings.view} m`;
     atEnds("viewDown", "viewUp", settings.view, VIEW);
     $("timeValue").textContent = clockTime();
+    $("weatherValue").textContent = WEATHERS[settings.weather];
+    $("seasonValue").textContent = SEASONS[settings.season];
     $("sensitivityValue").textContent = settings.sensitivity.toFixed(2);
     atEnds("sensitivityDown", "sensitivityUp", settings.sensitivity, SENSITIVITY);
     $("statusValue").textContent = settings.status ? "On" : "Off";
@@ -1053,6 +1078,7 @@
       if (e.code === "Digit0") changeFov(1);
       if (!e.repeat && e.code === "KeyP" && shown) shotWanted = true;
       if (!e.repeat && e.code === "KeyL" && shown) share();
+      if (!e.repeat && e.code === "KeyC" && shown && !e.ctrlKey && !e.metaKey) changeWeather(e.shiftKey);
       if (!e.repeat && e.code === "KeyI") {
         settings.invert = !settings.invert;
         note(settings.invert ? "Mouse look inverted" : "Mouse look normal");
@@ -1166,6 +1192,10 @@
     stepper("speed", changeSpeed, 1);
     stepper("view", changeView, 1);
     stepper("time", shiftSun, 0.5);
+    $("weatherDown").addEventListener("click", () => { settings.weather = (settings.weather + WEATHERS.length - 2) % WEATHERS.length; changeWeather(false); });
+    $("weatherUp").addEventListener("click", () => changeWeather(false));
+    $("seasonDown").addEventListener("click", () => { settings.season = (settings.season + SEASONS.length - 2) % SEASONS.length; changeWeather(true); });
+    $("seasonUp").addEventListener("click", () => changeWeather(true));
     for (const button of document.querySelectorAll("#timePresets button")) button.addEventListener("click", () => setTimeOfDay(Number(button.dataset.time)));
     stepper("sensitivity", changeSensitivity, 1);
     $("statusValue").addEventListener("click", () => { settings.status = !settings.status; applySettings(); keepSettings(); });  // Tab, for a phone
@@ -1268,6 +1298,7 @@
     window.oldTownWalk = {status, kit, shiftSun, travel, guide: {start: startGuide, stop: stopGuide, get on() { return guide; }}, get sunTime() { return sunTime; }};
     window.oldTownWalk.mapPoint = mapPoint;
     window.oldTownWalk.night = () => JSON.parse(mod.UTF8ToString(mod._otw_night()));
+    window.oldTownWalk.weather = () => JSON.parse(mod.UTF8ToString(mod._otw_weather()));
     window.oldTownWalk.setLamps = (on) => mod._otw_set_lamps(on ? 1 : 0);
     kit.start();
   }

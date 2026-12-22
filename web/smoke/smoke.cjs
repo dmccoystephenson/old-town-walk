@@ -594,6 +594,28 @@ const SOLID = { east: 493580, north: 4492960 };  // inside a building, from the 
     check(await shows('#timeValue') === '20:15', 'the Dusk button sets dusk');
     await page.locator('#timePresets button', { hasText: 'Noon' }).click();
     check(await shows('#timeValue') === '12:00', 'the Noon button sets noon, which the rest of the run needs for daylight');
+    // Weather: C steps it and Shift+C the season; the Settings rows show them, the sky and the ground follow, the choice is kept.
+    const weather = () => page.evaluate(() => window.oldTownWalk.weather());
+    check(await shows('#weatherValue') === 'Auto' && await shows('#seasonValue') === 'Auto', 'weather and season start on Auto');
+    await page.keyboard.press('KeyC');
+    check(await shows('#weatherValue') === 'Clear' && (await weather()).sky === 'Clear', 'C steps the weather to Clear, and the panel says so');
+    await page.keyboard.press('KeyC');
+    await page.keyboard.press('KeyC');
+    await framesOn(page, 3);
+    const rain = await weather();
+    check(await shows('#weatherValue') === 'Rain' && rain.sky === 'Rain' && rain.lines > 0, `rain falls (${rain.lines} line vertices)`);
+    await page.keyboard.press('KeyC');
+    await framesOn(page, 3);
+    const snow = await weather();
+    check(snow.sky === 'Snow' && snow.snow === 1 && snow.points > 0, `snow falls (${snow.points} flakes) and lies`);
+    await page.keyboard.press('Shift+KeyC');
+    check(await shows('#seasonValue') === 'Spring', 'Shift+C steps the season');
+    check(JSON.parse(await page.evaluate(() => localStorage.getItem('old-town-walk-settings'))).weather === 4, 'the weather is kept in the browser');
+    await page.locator('#weatherDown').click();
+    check(await shows('#weatherValue') === 'Rain', 'the Weather row steps back');
+    for (const key of ['KeyC', 'KeyC', 'KeyC']) await page.keyboard.press(key);   // snow, fog, auto
+    for (const key of ['Shift+KeyC', 'Shift+KeyC', 'Shift+KeyC', 'Shift+KeyC']) await page.keyboard.press(key);   // summer, autumn, winter, auto
+    check(await shows('#weatherValue') === 'Auto' && await shows('#seasonValue') === 'Auto', 'both come round to Auto, which the rest of the run needs');
     // With the panel closed the same keys answer in the message line, and the sun follows.
     await page.keyboard.press('Escape');
     const sunBefore = await page.evaluate(() => window.oldTownWalk.sunTime);

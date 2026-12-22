@@ -46,6 +46,8 @@ constexpr const char* kHelpMore =
     "G          list the landmarks\n"
     "/          find a street\n"
     "K          bookmarks\n"
+    "C          next weather\n"
+    "Shift+C    next season\n"
     "1 2 3 4    dawn noon dusk night\n"
     "V          buses on / off\n"
     "T          guided walk, then skip\n"
@@ -138,6 +140,14 @@ inline std::string timePresetText(int preset) {
     const int minutes = static_cast<int>(p.time * 1440.0f + 0.5f) % 1440;
     char text[40];
     std::snprintf(text, sizeof text, "%s, %02d:%02d", p.name, minutes / 60, minutes % 60);
+    return text;
+}
+
+// What the message says after C: the weather and the season chosen, and for Auto what the date makes of each.
+inline std::string weatherText(int weather, int season, const Conditions& c) {
+    std::string text = std::string("Weather: ") + weatherName(static_cast<WeatherChoice>(weather));
+    if (weather == 0) text += std::string(", ") + skyName(c.sky) + " today";
+    text += std::string(". Season: ") + seasonName(static_cast<SeasonChoice>(season)) + (season == 0 ? " by the date" : "");
     return text;
 }
 
