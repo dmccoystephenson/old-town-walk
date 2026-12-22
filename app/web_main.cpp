@@ -59,7 +59,9 @@ struct Game {
     otw::Conditions conditions;
     int weatherChoice = 0, seasonChoice = 0;  // a WeatherChoice and a SeasonChoice: 0 is Auto, by the date
     otw::Date date = otw::today();
-    std::string weatherStatus;
+    int holidayChoice = 0;  // a HolidayChoice: 0 is Auto
+    bool twinkle = true;
+    std::string weatherStatus, holidayStatus;
     otw::Bike bike;
     bool hurrying = false;  // this frame, with Shift or a full stick
     bool arriving = false;  // travelled, and waiting for the map to load there
@@ -82,6 +84,12 @@ otw::TileFetch fetchTile(otw::TileKey k, otw::Tile& out, std::string*) {
     return otw::TileFetch::Pending;
 }
 
+// Christmas lights up or down for the choice and the date.
+void applyHoliday() {
+    if (game->stream)
+        game->stream->setHoliday(otw::holidayPlan(otw::holidayLightsOn(static_cast<otw::HolidayChoice>(game->holidayChoice), game->date)));
+}
+
 // The sky and the season for the choices and the date: the tiles are painted for them, and the trees dressed.
 void applyWeather() {
     game->conditions = otw::conditionsFor(static_cast<otw::WeatherChoice>(game->weatherChoice), static_cast<otw::SeasonChoice>(game->seasonChoice),
@@ -98,6 +106,7 @@ void makeStream(StrataEngine* engine, float radius) {
     game->stream = std::make_unique<otw::Stream>(engine, game->manifest, game->origin, config, fetchTile);
     game->weather.create(engine);
     applyWeather();
+    applyHoliday();
 }
 
 // The kit's camera orbits a target; one metre out, looking back through the target, it is an eye.
@@ -182,6 +191,8 @@ void strata_kit_build(strata_kit::Host& h, double) {
     for (const StrataPointLight& l : night.lights()) h.light(l);
     game->buses.upload(h.engine);
     h.points.insert(h.points.end(), game->buses.glow().begin(), game->buses.glow().end());
+    StrataPointLight treeLight{};
+    if (game->stream->holidayLight(treeLight)) h.light(treeLight);
     float moonlight[3];
     night.lift(moonlight);
     const otw::Atmosphere& air = game->weather.atmosphere();
@@ -301,6 +312,7 @@ EMSCRIPTEN_KEEPALIVE const float* otw_step(float dt, float ahead, float right, f
         game->night.update(s, w, game->flying, static_cast<size_t>(h.tier().maxLights));
     }
     game->night.tick(dt);
+    s.tickHoliday(dt, game->twinkle);
     game->weather.aim(game->conditions.sky, strata_kit::host().sunElevation, kViewFar, w.eyeY - s.groundAt(w.x, w.z));
     const float eye[3] = {w.x, w.eyeY + w.hop, w.z};
     game->weather.update(dt, eye);
@@ -413,6 +425,25 @@ EMSCRIPTEN_KEEPALIVE void otw_set_date(int year, int month, int day) {
     const otw::Date date{year, month, day};
     if (otw::civilFromDays(otw::daysFromCivil(date)) == date) game->date = date;
     applyWeather();
+    applyHoliday();
+}
+
+// The Christmas lights, as the number of otw::HolidayChoice (0 is Auto); twinkle off for a visitor who asks for less motion.
+EMSCRIPTEN_KEEPALIVE void otw_set_holiday(int choice, int twinkle) {
+    if (!game) return;
+    game->holidayChoice = std::clamp(choice, 0, otw::kHolidayChoices - 1);
+    game->twinkle = twinkle != 0;
+    applyHoliday();
+}
+
+// For the page and its tests: whether the lights are up, and how many bulbs the tiles in memory carry.
+EMSCRIPTEN_KEEPALIVE const char* otw_holiday() {
+    if (!game || !game->stream) return "{}";
+    char text[120];
+    std::snprintf(text, sizeof text, "{\"up\":%s,\"bulbs\":%d,\"meshes\":%d,\"repainting\":%d}", game->stream->holiday().on ? "true" : "false",
+                  static_cast<int>(game->stream->holidayBulbs()), game->stream->meshes(), game->stream->repainting());
+    game->holidayStatus = text;
+    return game->holidayStatus.c_str();
 }
 
 // For the page and its tests: what the sky is, what lies on the ground, and what the weather puts in a frame.

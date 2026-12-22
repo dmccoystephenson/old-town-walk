@@ -148,6 +148,7 @@ hides them); this table is both pages, word for word (a test keeps the two the s
 | K | bookmarks |
 | C | next weather |
 | Shift+C | next season |
+| X | Christmas lights |
 | 1 2 3 4 | dawn noon dusk night |
 | V | buses on / off |
 | T | guided walk, then skip |
@@ -187,6 +188,7 @@ What the keys do in more detail:
 | T | Start a guided walk through the landmarks in order. The panel says how far the next one is and which way, and its sentence shows on arriving. T again skips one, Shift+T stops. In a browser the Places section of the controls panel has a button for it too. |
 | `[` and `]` | Time of day. Street lamps and lit windows come on as the sun goes down, and the posts stand all day. |
 | C, Shift+C | Weather and season. C steps through auto, clear, overcast, rain, snow and fog; Shift+C through auto, spring, summer, autumn and winter. Auto goes by the date: each day has its own weather, drawn from the odds of that month in Fort Collins (no weather service is asked), and the season is the calendar's. Snow whitens the ground and the roofs, rain and snow fall around you, fog and rain close the view in, and the trees turn gold and red in autumn and stand bare in winter. Both are kept, and are in the browser's Settings too. |
+| X | Christmas lights: auto (25 November to 6 January), on or off. In season the eaves around Old Town Square are strung with warm white, the street trees are wrapped, and a decorated tree with a star stands in the square. They come on at dusk. `--holiday-lights auto\|on\|off` does the same from the command line. |
 | P | Save a screenshot, as a download in a browser |
 | L | Browser only: share a link to where you are, with your view, mode and the time of day. The controls panel has a button for it. |
 | Tab | Hide or show the status panel. In a browser, Settings has a row for it too, for phones. |

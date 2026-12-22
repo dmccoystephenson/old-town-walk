@@ -616,6 +616,17 @@ const SOLID = { east: 493580, north: 4492960 };  // inside a building, from the 
     for (const key of ['KeyC', 'KeyC', 'KeyC']) await page.keyboard.press(key);   // snow, fog, auto
     for (const key of ['Shift+KeyC', 'Shift+KeyC', 'Shift+KeyC', 'Shift+KeyC']) await page.keyboard.press(key);   // summer, autumn, winter, auto
     check(await shows('#weatherValue') === 'Auto' && await shows('#seasonValue') === 'Auto', 'both come round to Auto, which the rest of the run needs');
+    // Christmas lights: X steps by-the-date, on and off; the Settings row shows it and the tiles carry bulbs when on.
+    const holiday = () => page.evaluate(() => window.oldTownWalk.holiday());
+    check(await shows('#holidayValue') === 'Auto', 'the holiday lights start on Auto');
+    await page.keyboard.press('KeyX');
+    await framesOn(page, 30);
+    const lit = await holiday();
+    check(await shows('#holidayValue') === 'On' && lit.up && lit.bulbs > 1000, `X puts the lights up (${lit.bulbs} bulbs)`);
+    await page.keyboard.press('KeyX');
+    check(await shows('#holidayValue') === 'Off' && !(await holiday()).up, 'and takes them down');
+    await page.keyboard.press('KeyX');
+    check(await shows('#holidayValue') === 'Auto', 'and comes back to Auto');
     // With the panel closed the same keys answer in the message line, and the sun follows.
     await page.keyboard.press('Escape');
     const sunBefore = await page.evaluate(() => window.oldTownWalk.sunTime);
