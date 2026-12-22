@@ -42,6 +42,22 @@ when you reach them; in the browser, the Places list in the help panel takes you
 
 The bike rides like one: it builds up speed, coasts, turns in arcs, and cannot move sideways.
 
+## Buses
+
+Transfort's buses run through the map on their real timetable: the game's clock (the sun, and the clock in the status
+panel; `[` and `]` and 1 to 4 move it) picks the time, and today's date in Colorado picks the day, so at noon on a
+Wednesday the buses are where Transfort's Wednesday schedule says. They keep to their routes, wait at stops, and take the
+colour of their route. V hides or shows them, and the status panel names a bus that is near. The timetable is data, not
+live positions, and the feed is Transfort's, so it is not in this repository:
+
+```
+uv run python tools/build_transit.py     # downloads the feed, writes build/tiles/old-town.transit
+```
+
+Without that file there are no buses. The file is good until its feed ends; after that the game says the timetable has run
+out. `--buses --date YYYYMMDD` draws them in a `--headless` render (which is otherwise without, so it comes out the same on
+any day), and `--transit FILE` names another timetable.
+
 ## Measured buildings
 
 Every building's height and roof come from the USGS's airborne lidar survey of Fort Collins, and its roof colour from
@@ -131,6 +147,7 @@ hides them); this table is both pages, word for word (a test keeps the two the s
 | / | find a street |
 | K | bookmarks |
 | 1 2 3 4 | dawn noon dusk night |
+| V | buses on / off |
 | T | guided walk, then skip |
 | Shift+T | stop the guided walk |
 | Pad sticks | move / look |

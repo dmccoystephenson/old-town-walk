@@ -185,6 +185,29 @@
     if (!on) canvas.style.transform = "";
     showSettings();
   }
+  function toggleBuses() {
+    if (!mod) return;
+    const on = mod._otw_toggle_buses();
+    if (on < 0) return note("There is no bus timetable here");
+    $("busBtn").setAttribute("aria-pressed", String(on === 1));
+    note(on === 1 ? "Buses on: V hides them" : "Buses hidden: V brings them back");
+  }
+  // The bus timetable is a side file of the tiles, and the map works without it. Today's date there is Colorado's.
+  async function loadBuses() {
+    try {
+      const r = await fetch("tiles/old-town.transit.gz");
+      if (!r.ok) return;
+      const bytes = await unpack(await r.arrayBuffer());
+      const date = Number(new Intl.DateTimeFormat("en-CA", {timeZone: "America/Denver"}).format(new Date()).replaceAll("-", ""));
+      const at = mod._malloc(bytes.length);
+      mod.HEAPU8.set(bytes, at);
+      const ok = mod._otw_load_transit(at, bytes.length, date);
+      mod._free(at);
+      $("busBtn").hidden = !ok;
+    } catch (e) {
+      console.warn(`bus timetable: ${e.message}`);
+    }
+  }
   function toggleBike() {
     if (!mod) return;
     const on = mod._otw_toggle_bike() === 1;
@@ -568,6 +591,7 @@
     const heading = COMPASS[Math.floor(s.yaw / 45 + 0.5) & 7];
     const mode = s.arriving ? "arriving…" : riding ? "riding" : flying ? "flying" : s.hurrying ? "running" : "on foot";
     const lines = [`${mode}  ${formatSpeed(speed)} m/s`, `street  ${s.street || "-"}`];
+    if (s.bus) lines.push(`bus     ${s.bus}`, ...(s.busNext ? [`next    ${s.busNext}`] : []));
     if (!touching()) {
       lines.push(`facing  ${heading}`);
       if (settings.details) {
@@ -996,6 +1020,7 @@
       }
       if (!e.repeat && e.code === "KeyF") toggleFly();
       if (!e.repeat && e.code === "KeyB") toggleBike();
+      if (!e.repeat && e.code === "KeyV") toggleBuses();
       if (!e.repeat && e.code === "KeyM") {
         if (e.shiftKey && shown && !helpOpen()) setMapBig(true);  // a locked mouse has no cursor to click the map with
         else toggleMap();
@@ -1114,6 +1139,7 @@
     $("slowerBtn").addEventListener("click", () => changeSpeed(-2));
     $("flyBtn").addEventListener("click", () => { toggleFly(); canvas.focus(); });
     $("bikeBtn").addEventListener("click", () => { toggleBike(); canvas.focus(); });
+    $("busBtn").addEventListener("click", () => { toggleBuses(); canvas.focus(); });
     $("mapBtn").addEventListener("click", () => { toggleMap(); if (!helpOpen()) canvas.focus(); });
     $("helpBtn").addEventListener("click", () => setHelp(!helpOpen()));
     $("start").addEventListener("click", () => setHelp(false));
@@ -1161,6 +1187,7 @@
     dpitch += keyed("ArrowUp", "ArrowDown") * KEY_DEG * 0.66 * dt;
     zoom += ((held.has("KeyZ") ? ZOOMED : 1) - zoom) * Math.min(1, dt * 12);
     mod._otw_set_fov(settings.fov * zoom);
+    mod._otw_set_clock(clockMinutes() / 1440);
     const at = mod._otw_step(dt, ahead, right, up, run ? 1 : 0, dyaw, dpitch);
     dyaw = dpitch = 0;
     if (shown && performance.now() > noteFree) {
@@ -1237,6 +1264,7 @@
     mod._free(text);
     if (!started) throw Object.assign(new Error("The map could not be read."), {code: "engine"});
     applySettings();
+    loadBuses();
     window.oldTownWalk = {status, kit, shiftSun, travel, guide: {start: startGuide, stop: stopGuide, get on() { return guide; }}, get sunTime() { return sunTime; }};
     window.oldTownWalk.mapPoint = mapPoint;
     window.oldTownWalk.night = () => JSON.parse(mod.UTF8ToString(mod._otw_night()));

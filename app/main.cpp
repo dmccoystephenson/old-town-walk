@@ -17,6 +17,8 @@
 #include <vector>
 
 #include "otw.h"
+#include "buses.h"
+#include "label_clash.h"
 #include "gamepad.h"
 #include "streetkit/app/gamepad_sdl.h"
 #include "exe_dir.h"
@@ -51,7 +53,7 @@ using otw::Stream;
 double ms(Clock::time_point from) { return otw::msSince(from); }
 
 constexpr int kA = 4, kB = 5, kD = 7, kE = 8, kF = 9, kH = 11, kI = 12, kR = 21, kZ = 29, k9 = 38, k0 = 39, kBackspace = 42, kTab = 43, kMinus = 45, kEquals = 46, kComma = 54, kPeriod = 55, kPageUp = 75, kPageDown = 78, kP = 19, kQ = 20, kSpace = 44, kLeftCtrl = 224, kS = 22, kW = 26, kEscape = 41, kLeftBracket = 47, kRightBracket = 48, kM = 16, kG = 10, kT = 23, kEnter = 40, kSlash = 56, kK = 14,
-              kRight = 79, kLeft = 80, kDown = 81, kUp = 82;
+              kV = 25, kRight = 79, kLeft = 80, kDown = 81, kUp = 82;
 
 constexpr size_t kPointLights = 8;
 
@@ -65,6 +67,8 @@ constexpr const char* kUsage =
     "  --east M --north M start this far from the usual start\n"
     "  --yaw D --pitch D  start facing this way; yaw 0 is north, 90 is east\n"
     "  --time T           time of day, 0 to 1 (default 0.45)\n"
+    "  --buses            draw the buses in a --headless render (a window draws them); --date YYYYMMDD picks the timetable day\n"
+    "  --transit FILE     the bus timetable (default: old-town.transit in the tiles folder)\n"
     "  --help-panel       draw the help (--help-more: its second page) in a --headless render\n"
     "  --ui-scale S       text and panel size, 0.75 to 2 (default: follows the window; or ui_scale in the settings)\n"
     "  --map, --big-map   draw the corner map, or the large one, in a --headless render\n"
@@ -101,6 +105,9 @@ struct Args {
     bool headless = false, run = false, hud = false, radiusGiven = false, map = false, bigMap = false, placesPanel = false, guided = false, bookmarksPanel = false;
     std::string streetQuery;  // a street search to draw in a render
     bool streetsPanel = false;
+    bool buses = false;  // --buses: a headless render draws them (they depend on the date, so a render has to ask)
+    int date = 0;        // --date: the timetable day, yyyymmdd; 0 is today in Colorado
+    std::string transit;
     bool helpPanel = false, helpMore = false;  // the help page in a --headless render (its second page for --help-more)
     float uiScale = 0;  // --ui-scale: text and panel size, 0.75 to 2 (0: follow the window, or the saved setting)
     bool benchWalk = false, syncTiles = false;
@@ -139,13 +146,16 @@ bool parse(int argc, char** argv, Args& a) {
             std::fputs(kUsage, stdout);
             std::exit(0);
         }
-        const bool flag = k == "--bike" || k == "--fly" || k == "--headless" || k == "--run" || k == "--hud" || k == "--map" || k == "--big-map" || k == "--places" || k == "--guided" || k == "--bookmarks" || k == "--help-panel" || k == "--help-more" || k == "--bench-walk" || k == "--sync-tiles";
+        const bool flag = k == "--bike" || k == "--fly" || k == "--headless" || k == "--run" || k == "--hud" || k == "--map" || k == "--big-map" || k == "--places" || k == "--guided" || k == "--bookmarks" || k == "--help-panel" || k == "--help-more" || k == "--bench-walk" || k == "--sync-tiles" || k == "--buses";
         if (!flag && k.rfind("--", 0) == 0 && i + 1 >= argc) {
             std::fprintf(stderr, "old-town-walk: %s needs a value (--help lists the options)\n", k.c_str());
             return false;
         }
         auto val = [&]() -> const char* { return argv[++i]; };
         if (k == "--tiles") a.tiles = val();
+        else if (k == "--buses") a.buses = true;
+        else if (k == "--date") a.date = std::atoi(val());
+        else if (k == "--transit") a.transit = val();
         else if (k == "--time") a.time = static_cast<float>(std::atof(val()));
         else if (k == "--yaw") a.yaw = static_cast<float>(std::atof(val())), a.placed = true;
         else if (k == "--pitch") a.pitch = static_cast<float>(std::atof(val())), a.placed = true;
@@ -284,6 +294,7 @@ int main(int argc, char** argv) {
     config.loadRadius = a.radius;
     config.unloadRadius = a.radius + 200;
     config.uploadBudgetMs = a.uploadBudget;
+    config.reservedMeshes += otw::kBusMeshes;  // the buses' pool is not the ground's to take
     // Tiles are read on a worker thread once the walk begins. Until then (the first screen, a jump, a headless render) the
     // ground has to be there when update returns, so the read happens on the spot.
     otw::TileReader reader(manifest);
@@ -349,6 +360,14 @@ int main(int argc, char** argv) {
     std::string placeNote;  // waits for the message before it to finish
     int signFrames = 0;
     otw::NightView night;
+    otw::Buses buses;
+    {
+        std::string why;
+        if (buses.load(a.tiles, a.transit, &why)) std::printf("Bus timetable: %zu trips on %d\n", buses.tripsToday(), a.date ? a.date : buses.date());
+        else if (!a.transit.empty()) std::fprintf(stderr, "old-town-walk: %s\n", why.c_str());
+        buses.setDate(a.date);
+        buses.setOn(!a.headless || scripted ? !scripted : a.buses);  // a render draws them when asked; a script starts without
+    }
     otw::Bike bike;
     float bikeSpeed = saved.bikeSpeed;
     auto writeLines = [&](float x, float y, const std::string& text, const float color[4]) -> bool {
@@ -515,7 +534,7 @@ int main(int argc, char** argv) {
         if (hud) {
             const otw::HudState state{flying, otw::shownSpeed(flying, bike, flying ? flySpeed : walkSpeed, hurrying), stream.viewRadius(),
                                       walker.eyeY + walker.hop - stream.groundAt(walker.x, walker.z), walker.yawDeg, fps,
-                                      stream.tileCount(), stream.waiting(), light.time_of_day, signs.street(), bike.riding, hurrying && !flying && !bike.riding};
+                                      stream.tileCount(), stream.waiting(), light.time_of_day, signs.street(), bike.riding, hurrying && !flying && !bike.riding, buses.nearText(), buses.nextText()};
             status = otw::hudText(state);
         }
         const bool walking = walk.active() && walk.next() < manifest.places.size();
@@ -607,12 +626,31 @@ int main(int argc, char** argv) {
         return check(strata_submit_primitives(engine, items.data(), static_cast<int32_t>(items.size())), "signs") &&
                check(strata_submit_world_text(engine, texts.data(), anchors.data(), static_cast<int32_t>(texts.size())), "sign text");
     };
+    StrataCamera camera{};  // the frame's, for putting labels where they do not overlap
+    // Where a sign's label falls on the screen, for a landmark's to keep clear of.
+    auto signBoxes = [&] {
+        std::vector<otw::LabelBox> boxes;
+        for (const otw::SignView::Label& l : signs.labels()) {
+            float x, y;
+            if (otw::screenPoint(camera.view, camera.projection, l.at, static_cast<float>(w), static_cast<float>(h), x, y))
+                boxes.push_back({x, y, static_cast<float>(l.text.size()) * otw::kSignPixels, otw::kSignPixels});
+        }
+        return boxes;
+    };
     auto drawPlaces = [&]() -> bool {
         if (places.labels().empty()) return true;
         std::vector<StrataText> texts;
         std::vector<float> anchors;
+        const std::vector<otw::LabelBox> clear = signBoxes();
         for (const otw::PlaceView::Label& l : places.labels()) {
-            texts.push_back({-static_cast<float>(l.text.size()) * otw::kPlacePixels / 2, -otw::kPlacePixels, otw::kPlacePixels,
+            // A landmark's name that would sit on a street sign stands one line higher, above the sign.
+            float x, y, lift = 0;
+            if (otw::screenPoint(camera.view, camera.projection, l.at, static_cast<float>(w), static_cast<float>(h), x, y)) {
+                const otw::LabelBox box{x, y, static_cast<float>(l.text.size()) * otw::kPlacePixels, otw::kPlacePixels};
+                for (const otw::LabelBox& sign : clear)
+                    if (otw::overlap(box, sign)) lift = std::max(lift, otw::kPlacePixels + 8);
+            }
+            texts.push_back({-static_cast<float>(l.text.size()) * otw::kPlacePixels / 2, -otw::kPlacePixels - lift, otw::kPlacePixels,
                              STRATA_TEXT_SHADOW, {1, 0.85f, 0.45f, 1}, l.text.c_str()});
             anchors.insert(anchors.end(), l.at, l.at + 3);
         }
@@ -622,7 +660,8 @@ int main(int argc, char** argv) {
         const auto& items = night.items();
         const auto& points = night.points();
         return (items.empty() || check(strata_submit_primitives(engine, items.data(), static_cast<int32_t>(items.size())), "lamp posts")) &&
-               (points.empty() || check(strata_submit_points(engine, points.data(), static_cast<int32_t>(points.size())), "lamps"));
+               (points.empty() || check(strata_submit_points(engine, points.data(), static_cast<int32_t>(points.size())), "lamps")) &&
+               (buses.glow().empty() || check(strata_submit_points(engine, buses.glow().data(), static_cast<int32_t>(buses.glow().size())), "bus lights"));
     };
     auto startOrSkipWalk = [&] {
         if (!walk.active()) {
@@ -642,6 +681,7 @@ int main(int argc, char** argv) {
             night.update(stream, walker, flying, kPointLights);
         }
         if (signFrames++ % 15 == 0) signs.update(manifest.streets, stream, walker, flying);
+        buses.update(stream, walker, light.time_of_day, night.level());
         if (signFrames % 15 == 1) {
             if (const otw::Place* arrived = places.update(manifest.places, stream, walker, flying)) placeNote = arrived->name + ": " + arrived->sentence;
             // Coming to the walk's landmark tells its sentence, also when the player was already standing there.
@@ -667,6 +707,7 @@ int main(int argc, char** argv) {
         const float up[3] = {std::cos(side) * std::sin(tilt), std::cos(tilt), std::sin(side) * std::sin(tilt)};
         StrataCamera c{};
         strata_camera_look_at(eye, look, up, fov * zoom, static_cast<float>(w) / static_cast<float>(std::max(1, h)), 0.1f, 1600.0f, &c);
+        camera = c;
         StrataFrameDesc fd{};
         fd.clear_flags = STRATA_CLEAR_COLOR | STRATA_CLEAR_DEPTH | STRATA_CLEAR_SKY;
         const auto& trees = stream.treesNear(walker.x, walker.z, otw::treeReach(walker.eyeY - stream.groundAt(walker.x, walker.z)));
@@ -674,6 +715,7 @@ int main(int argc, char** argv) {
         const float noTint[3] = {1, 1, 1};
         float moonlight[3];
         night.lift(moonlight);
+        buses.upload(engine);  // a mesh Strata has no room for just leaves that bus out
         return check(strata_set_camera(engine, &c), "camera") && check(strata_set_lighting(engine, &light), "lighting") &&
                check(strata_set_ambient(engine, noTint, moonlight), "ambient") &&
                check(strata_set_point_lights(engine, lamps.data(), static_cast<int32_t>(lamps.size())), "lamp lights") &&
@@ -984,6 +1026,7 @@ int main(int argc, char** argv) {
                 {"height", f(std::max(0.0f, walker.eyeY - stream.groundAt(walker.x, walker.z)))},
                 {"from_start_m", f(std::hypot(stream.east(walker.x) - resetEast, stream.north(walker.z) - resetNorth))},
                 {"mode", flying ? "fly" : bike.riding ? "bike" : "walk"},
+                {"buses", !buses.available() ? "none" : buses.on() ? "on" : "off"}, {"buses_shown", std::to_string(buses.shown())}, {"bus_near", buses.nearText()}, {"bus_next", buses.nextText()},
                 {"time", f(light.time_of_day)}, {"panel", panel}, {"help_page", std::to_string(helpPage)},
                 {"map_corner", yes(mapOn)}, {"hud", yes(hud)}, {"mouse_held", yes(mouseHeld)},
                 {"walk_active", yes(walk.active())}, {"walk_next", std::to_string(walk.active() ? static_cast<int>(walk.next()) : -1)},
@@ -1192,6 +1235,14 @@ int main(int argc, char** argv) {
                     } else {
                         bike.mount(walker);
                         say("On the bike: W pedals, S brakes, A and D steer");
+                    }
+                } else if (e.scancode == kV) {
+                    if (!buses.available()) {
+                        say("There is no bus timetable here: tools/build_transit.py makes one");
+                    } else {
+                        buses.setOn(!buses.on());
+                        if (buses.on() && buses.tripsToday() == 0) say("Buses on, but the timetable has no service today: it has run out");
+                        else say(buses.on() ? "Buses on: V hides them" : "Buses hidden: V brings them back");
                     }
                 } else if (e.scancode == kT) {
                     if (held[225] || held[229]) {

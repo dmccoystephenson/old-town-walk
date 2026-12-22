@@ -19,6 +19,10 @@ The code is under the MIT license (see LICENSE). The data it uses is not.
   imagery through the USGS National Map. NAIP is in the public domain. The imagery itself is not kept or drawn.
 - **Building facts** in `data/building-overrides.csv` (what a wall is made of, how many storeys) are each from the
   public source cited on their row.
+- **Bus timetables**: schedule data (GTFS) published by the City of Fort Collins / Transfort, used under the Transfort GTFS
+  License Agreement and Terms of Use. This game is unofficial and is not endorsed by, sponsored by or affiliated with Transfort.
+  Timetable data may be inaccurate; buses shown here are not live. The feed is not kept in this repository: `tools/build_transit.py`
+  downloads it and builds `old-town.transit` beside the tiles.
 - **Rendering** by [Strata](https://github.com/Preponderous-Software/strata) (MIT), fetched at build time at the commit
   in `strata.ref`, with the third-party libraries it builds in, such as SDL3 (zlib license). The browser version also serves Strata's web kit scripts.
 - **Historic images in the README** are in the public domain in the United States and are not part of the program:

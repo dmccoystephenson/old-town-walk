@@ -47,6 +47,7 @@ constexpr const char* kHelpMore =
     "/          find a street\n"
     "K          bookmarks\n"
     "1 2 3 4    dawn noon dusk night\n"
+    "V          buses on / off\n"
     "T          guided walk, then skip\n"
     "Shift+T    stop the guided walk\n"
     "Pad sticks  move / look\n"
@@ -148,6 +149,8 @@ struct HudState {
     std::string street = {};  // empty away from any named road
     bool riding = false;
     bool running = false;
+    std::string bus = {};      // the nearest bus, "MAX  42 m"; empty when none is close
+    std::string busNext = {};  // and the stop it is at or heading to, when the timetable names it
 };
 
 // The status panel: what mode you are in and what your settings are, one line each.
@@ -155,9 +158,10 @@ inline std::string hudText(const HudState& s) {
     char more[24] = "";
     if (s.loading > 0) std::snprintf(more, sizeof more, " +%d loading", s.loading);
     const int minutes = static_cast<int>(s.dayFraction * 1440.0f) % 1440;
-    char text[260];
-    std::snprintf(text, sizeof text, "%s  %.*f m/s\nstreet  %s\nheight  %.0f m\nview    %.0f m\nfacing  %s\nclock   %02d:%02d\ntiles   %d%s\n%.0f fps  H help",
-                  s.riding ? "riding" : s.flying ? "flying" : s.running ? "running" : "on foot", s.speed < 10 ? 1 : 0, static_cast<double>(s.speed), s.street.empty() ? "-" : s.street.c_str(), static_cast<double>(s.height),
+    const std::string bus = s.bus.empty() ? "" : "bus     " + s.bus + "\n" + (s.busNext.empty() ? "" : "next    " + s.busNext + "\n");
+    char text[360];
+    std::snprintf(text, sizeof text, "%s  %.*f m/s\nstreet  %s\n%sheight  %.0f m\nview    %.0f m\nfacing  %s\nclock   %02d:%02d\ntiles   %d%s\n%.0f fps  H help",
+                  s.riding ? "riding" : s.flying ? "flying" : s.running ? "running" : "on foot", s.speed < 10 ? 1 : 0, static_cast<double>(s.speed), s.street.empty() ? "-" : s.street.c_str(), bus.c_str(), static_cast<double>(s.height),
                   static_cast<double>(s.viewRadius), compass(s.yawDeg), minutes / 60, minutes % 60, s.tiles, more, static_cast<double>(s.fps));
     return text;
 }

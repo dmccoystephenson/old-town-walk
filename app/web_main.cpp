@@ -11,7 +11,9 @@
 #include <memory>
 #include <set>
 #include <string>
+#include <vector>
 
+#include "buses.h"
 #include "tile.h"
 #include "bike_view.h"
 #include "place_view.h"
@@ -48,6 +50,9 @@ struct Game {
     otw::PlaceView places;
     int signFrames = 0;
     otw::NightView night;
+    otw::Buses buses;
+    float dayFraction = 0.5f;  // the page's clock, 0 midnight, 0.5 noon
+    std::string busNear, busNext;
     otw::Bike bike;
     bool hurrying = false;  // this frame, with Shift or a full stick
     bool arriving = false;  // travelled, and waiting for the map to load there
@@ -75,6 +80,7 @@ void makeStream(StrataEngine* engine, float radius) {
     config.loadRadius = radius;
     config.unloadRadius = radius + 200;
     config.uploadBudgetMs = kUploadBudgetMs;
+    config.reservedMeshes += otw::kBusMeshes;  // the buses' pool is not the ground's to take
     game->stream = std::make_unique<otw::Stream>(engine, game->manifest, game->origin, config, fetchTile);
 }
 
@@ -125,6 +131,7 @@ void strata_kit_configure(strata_kit::Options& o) {
 // again, from the browser's cache.
 void strata_kit_engine_ready(strata_kit::Host& h) {
     if (game && game->stream) game->stream->restart(h.engine);
+    if (game) game->buses.release(h.engine);
 }
 
 void strata_kit_build(strata_kit::Host& h, double) {
@@ -150,6 +157,8 @@ void strata_kit_build(strata_kit::Host& h, double) {
     h.items.insert(h.items.end(), night.items().begin(), night.items().end());
     h.points.insert(h.points.end(), night.points().begin(), night.points().end());
     for (const StrataPointLight& l : night.lights()) h.light(l);
+    game->buses.upload(h.engine);
+    h.points.insert(h.points.end(), game->buses.glow().begin(), game->buses.glow().end());
     float moonlight[3];
     night.lift(moonlight);
     h.ambientLift = {moonlight[0], moonlight[1], moonlight[2]};
@@ -184,6 +193,31 @@ EMSCRIPTEN_KEEPALIVE int otw_tile(int ix, int iy, const uint8_t* bytes, int size
     }
     game->arrived[{ix, iy}] = std::move(tile);
     return 1;
+}
+
+// The bus timetable (the transit file, unpacked by the page) and today's date there, yyyymmdd. Returns 0 when it is not one.
+EMSCRIPTEN_KEEPALIVE int otw_load_transit(const uint8_t* bytes, int size, int date) {
+    if (!game) return 0;
+    try {
+        game->buses.use(otw::Transit::parse(std::vector<char>(reinterpret_cast<const char*>(bytes), reinterpret_cast<const char*>(bytes) + size)));
+    } catch (const std::exception& e) {
+        std::fprintf(stderr, "old-town-walk: bus timetable: %s\n", e.what());
+        return 0;
+    }
+    game->buses.setDate(date);
+    return 1;
+}
+
+// The page's clock, as a fraction of the day: the buses run on it.
+EMSCRIPTEN_KEEPALIVE void otw_set_clock(float dayFraction) {
+    if (game) game->dayFraction = dayFraction;
+}
+
+// V: -1 when the map has no bus timetable, else 1 for buses shown and 0 for hidden.
+EMSCRIPTEN_KEEPALIVE int otw_toggle_buses() {
+    if (!game || !game->buses.available()) return -1;
+    game->buses.setOn(!game->buses.on());
+    return game->buses.on() ? 1 : 0;
 }
 
 // One frame of play. Returns the six floats the kit's camera takes.
@@ -239,6 +273,9 @@ EMSCRIPTEN_KEEPALIVE const float* otw_step(float dt, float ahead, float right, f
     game->night.tick(dt);
     if (game->placed && game->signFrames++ % 15 == 0) game->signs.update(game->manifest.streets, s, w, game->flying);
     if (game->placed && !game->arriving && game->signFrames % 15 == 1) game->places.update(game->manifest.places, s, w, game->flying);
+    if (game->placed) game->buses.update(s, w, game->dayFraction, game->night.level());
+    game->busNear = game->buses.nearText();
+    game->busNext = game->buses.nextText();
     aimCamera();
     return game->camera;
 }
@@ -375,7 +412,12 @@ EMSCRIPTEN_KEEPALIVE const char* otw_status() {
                   static_cast<double>(strata_kit::host().opts.fovDegrees), s.east(w.x), s.north(w.z), game->arriving ? 1 : 0);
     game->status = text;
     game->status.pop_back();  // the closing brace: a place's name has no set length
-    game->status += ",\"place\":\"" + game->places.here() + "\",\"arrivals\":" + std::to_string(game->places.arrivals()) + "}";
+    auto plain = [](std::string text) {
+        for (char& c : text) if (c == '"' || c == '\\') c = '\'';
+        return text;
+    };
+    game->status += ",\"place\":\"" + game->places.here() + "\",\"arrivals\":" + std::to_string(game->places.arrivals()) + ",\"buses\":" +
+                    std::to_string(game->buses.shown()) + ",\"bus\":\"" + plain(game->busNear) + "\",\"busNext\":\"" + plain(game->busNext) + "\"}";
     return game->status.c_str();
 }
 

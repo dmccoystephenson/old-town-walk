@@ -160,9 +160,17 @@
   /* Five things have to fit on the top row of the smallest phone. */
   @media (max-width: 400px) {
     #top { gap: 4px; }
-    #top button { padding: 0 6px; }
+    #top button { padding: 0 4px; min-width: 44px; }
     #brand { font-size: 13px; padding: 4px 8px; }
   }
+  /* The 320 px phones: six things on the row, so the brand and the labels are a size smaller. */
+  @media (max-width: 340px) {
+    #brand { font-size: 11px; line-height: 1.15; padding: 3px 5px; }
+    #top button { font-size: 13px; }
+  }
+  /* The status panel keeps clear of the map beside it: a long line is cut (with an ellipsis) and does not run under it. */
+  body.map-on #status { max-width: calc(100vw - min(180px, 30vw) - 36px); overflow: hidden; text-overflow: ellipsis; }
+  body.touch.map-on #status { max-width: calc(100vw - min(120px, 28vw) - 36px); }
   body.map-on #map, body.map-open #map { display: block; }
   /* Large, it takes the screen, leaving only the way out and the credit. */
   body.map-open #map { inset: 0; width: 100%; height: 100%; background: var(--bg); border: 0; border-radius: 0; z-index: 2; cursor: crosshair; }
@@ -175,6 +183,7 @@
   <canvas id="view" tabindex="0" aria-label="A 3D view of Old Town Fort Collins"></canvas>
   <div id="top">
     <span id="brand"><a href="https://danielstephenson.dev/play" target="_top" title="More games">Old Town Walk</a></span>
+    <button id="busBtn" aria-pressed="true" title="Show or hide the buses (V)" hidden>Bus</button>
     <button id="bikeBtn" aria-pressed="false" title="Ride a bike (B)">Bike</button>
     <button id="flyBtn" aria-pressed="false" title="Fly (F)">Fly</button>
     <button id="mapBtn" aria-pressed="false" aria-label="Map" title="Show or hide the map (M)">Map</button>
@@ -212,6 +221,7 @@
     <dt>Mouse, arrows</dt><dd>Look. Esc frees the mouse</dd>
     <dt>Space</dt><dd>Jump</dd>
     <dt>F</dt><dd>Fly or land</dd>
+    <dt>V</dt><dd>Show or hide the buses (when the map has a bus timetable)</dd>
     <dt>B</dt><dd>Get on or off the bike: W pedals, S brakes and backs up, A and D steer</dd>
     <dt>M</dt><dd>Show or hide the map. Shift+M or a click on it opens it large: click a spot to go there</dd>
     <dt>H</dt><dd>Show or hide this list (Esc or a click on the map closes it)</dd>

@@ -36,6 +36,10 @@ jobs:
           uv run --python 3.12 old-town-walk verify
           uv run --python 3.12 old-town-walk build
 
+      - name: Build the bus timetable (the page runs without it)
+        continue-on-error: true
+        run: uv run --python 3.12 python tools/build_transit.py
+
       - name: Build for the browser
         run: |
           source "$RUNNER_TEMP/emsdk/emsdk_env.sh"

@@ -774,6 +774,21 @@ const SOLID = { east: 493580, north: 4492960 };  // inside a building, from the 
   check(atPlace.arriving === 0 && atPlace.yaw === facing, 'the place is named, and the view stays where the player left it');
   await frames(3);
   check((await status()).arrivals === atPlace.arrivals, 'and it says so once');
+  // Buses: the status counts what is drawn, and where the site has a bus timetable V hides them and brings them back
+  // (the timetable is built from Transfort's feed in CI, and the page works without it, so its absence is not a failure).
+  check(typeof atPlace.buses === 'number' && typeof atPlace.bus === 'string', 'the status reports the buses');
+  if (await page.locator('#busBtn').isVisible()) {
+    const pressed = () => page.locator('#busBtn').getAttribute('aria-pressed');
+    check((await pressed()) === 'true', 'buses start on');
+    await page.keyboard.press('KeyV');
+    check((await pressed()) === 'false', 'V hides the buses');
+    await frames(2);
+    check((await status()).buses === 0, 'and none are drawn');
+    await page.keyboard.press('KeyV');
+    check((await pressed()) === 'true', 'V brings them back');
+  } else {
+    console.log('no bus timetable in this site: the bus checks are skipped');
+  }
   // Street lamps and lit windows: only the posts by day, and at night they light up what is otherwise black.
   const night = () => page.evaluate(() => window.oldTownWalk.night());
   const noon = await night();

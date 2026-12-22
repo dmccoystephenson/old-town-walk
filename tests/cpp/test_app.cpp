@@ -13,6 +13,8 @@
 #include "otw.h"
 #include "gamepad.h"
 #include "bike_view.h"
+#include "buses.h"
+#include "label_clash.h"
 #include "exe_dir.h"
 #include "guided_walk.h"
 #include "map_view.h"
@@ -1103,6 +1105,53 @@ static void testPadKeys() {
     CHECK(!padKeyFor(PadScreen::BigMap, kPadLeft, key));
 }
 
+// The buses without an engine: a missing timetable is not an error, the test timetable loads, and the status line is empty
+// until a bus is near (the drawing is tested by the buses script and the buses render).
+static void testStopLabels() {
+    CHECK(otw::stopLabel("DOWNTOWN TRANSIT CENTER", 40) == "Downtown Transit Center");
+    CHECK(otw::stopLabel("OLIVE & MATHEWS") == "Olive & Mathews");
+    CHECK(otw::stopLabel("Mason & Mulberry") == "Mason & Mulberry");  // mixed case is the feed's own, and kept
+    CHECK(otw::stopLabel("O'BRIEN PARK", 40) == "O'brien Park");
+    CHECK(otw::stopLabel("DOWNTOWN TRANSIT CENTER") == "Downtown Transit Cen\xE2\x80\xA6");  // 20 characters, then a real ellipsis
+    CHECK(otw::stopLabel("DOWNTOWN TRANSIT CENTER", 20, "...") == "Downtown Transit Cen...");
+    CHECK(otw::stopLabel("Short") == "Short" && otw::stopLabel("") == "");
+}
+
+// A point straight ahead projects to the middle of the screen, one behind the eye to nowhere, and boxes clash only when they touch.
+static void testLabelClash() {
+    const float identity[16] = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1};
+    // A projection that divides by -z (looking down -Z): w = -z, x and y pass through.
+    const float projection[16] = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, -1, 0, 0, 0, 0};
+    float x = 0, y = 0;
+    const float ahead[3] = {0, 0, -10}, behind[3] = {0, 0, 10}, right[3] = {5, 0, -10};
+    CHECK(otw::screenPoint(identity, projection, ahead, 800, 600, x, y) && std::fabs(x - 400) < 1e-3f && std::fabs(y - 300) < 1e-3f);
+    CHECK(!otw::screenPoint(identity, projection, behind, 800, 600, x, y));
+    CHECK(otw::screenPoint(identity, projection, right, 800, 600, x, y) && x > 400);
+    const otw::LabelBox a{100, 100, 160, 16};
+    CHECK(otw::overlap(a, {120, 108, 100, 16}));   // across and above: on it
+    CHECK(!otw::overlap(a, {120, 140, 100, 16}));  // a line apart
+    CHECK(!otw::overlap(a, {400, 100, 100, 16}));  // far to the side
+}
+
+static void testBuses() {
+    otw::Buses none;
+    std::string why;
+    CHECK(!none.load("/no/such/folder", {}, &why) && !none.available() && !none.on() && why.find("no bus timetable") != std::string::npos);
+    CHECK(none.shown() == 0 && none.nearText().empty() && none.tripsToday() == 0);
+    otw::Buses test;
+    CHECK(test.load("", std::string(OTW_SOURCE_DIR) + "/tests/script/buses.transit") && test.available() && test.on());
+    test.setDate(20261221);
+    CHECK(test.date() == 20261221 && test.tripsToday() == 18);
+    test.setOn(false);
+    CHECK(!test.on() && test.nearText().empty());
+    otw::Buses today;
+    const int date = today.date();  // the real clock: some day this century
+    CHECK(date > 20260000 && date < 21000000);
+    CHECK(otw::hudText({false, 1.4f, 700, 1.65f, 0, 60, 4, 0, 0.5f, "", false, false, "TEST  12 m"}).find("street  -\nbus     TEST  12 m\nheight") != std::string::npos);
+    CHECK(otw::hudText({false, 1.4f, 700, 1.65f, 0, 60, 4, 0, 0.5f, "", false, false, "TEST  12 m", "Test Stop B"}).find("bus     TEST  12 m\nnext    Test Stop B\nheight") != std::string::npos);
+    CHECK(otw::hudText({false, 1.4f, 700, 1.65f, 0, 60, 4, 0, 0.5f}).find("bus ") == std::string::npos);
+}
+
 int main(int argc, char** argv) {
     if (argc > 1) tilesDir = argv[1];
     testPadKeys();
@@ -1118,6 +1167,9 @@ int main(int argc, char** argv) {
     testShownSpeed();
     testTravelDirection();
     testHelpFits();
+    testStopLabels();
+    testLabelClash();
+    testBuses();
     testReadmeControlsMatchHelp();
     testMap();
     testGuidedWalk();
