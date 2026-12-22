@@ -8,6 +8,31 @@ roof colours sampled from aerial photographs. Rendered with [Strata](https://git
 for phones and tablets. Or **[download it for Windows](https://github.com/dmccoystephenson/old-town-walk/releases/latest/download/old-town-walk-windows.zip)**
 (15 MB). For the whole city, see [Ponderosa](https://github.com/Preponderous-Software/ponderosa).
 
+## What's new
+
+These are in the [browser version](https://old-town-walk.play.danielstephenson.dev) and in `main`. The Windows download
+(0.9.0) was released before them.
+
+**Buses.** Transfort's buses run through the map on their timetable. **V** hides or shows them; see [Buses](#buses).
+
+| | |
+|---|---|
+| ![A lime green route 14 bus seen side-on as it crosses Mountain Avenue](docs/images/buses-street.jpg) | ![The browser page with buses at the transit centre, the Bus button and the status panel naming bus 14 and its next stop](docs/images/buses-browser.jpg) |
+
+**Weather and seasons.** By default both go by the date. **C** steps the weather (clear, overcast, rain, snow, fog) and
+**Shift+C** the season; in the browser both are also in Settings.
+
+| | |
+|---|---|
+| ![Old Town Square in autumn, with gold, orange and red trees](docs/images/season-autumn.jpg) | ![The same view in winter while it snows: bare branches and snow on the ground and roofs](docs/images/season-snow.jpg) |
+
+**Christmas lights.** From 25 November to 6 January the eaves around Old Town Square are strung with lights, the street
+trees are wrapped and a tree with a star stands in the square. They come on at dusk. **X** steps between auto, on and off.
+
+| | |
+|---|---|
+| ![The decorated tree in Old Town Square at night, with lit eaves and wrapped street trees](docs/images/lights-square.jpg) | ![A snowy street at night with warm white lights along the eaves and around the tree trunks](docs/images/lights-street.jpg) |
+
 ![Old Town Fort Collins from 95 m: downtown at its measured heights, with light roofs, windows and street trees](docs/images/old-town.png)
 
 ![A street in Old Town at eye level: shop windows, rows of windows above, and trees along the pavement](docs/images/street.png)
