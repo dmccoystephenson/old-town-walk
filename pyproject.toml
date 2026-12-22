@@ -3,7 +3,7 @@ name = "old-town-walk"
 version = "0.9.0"
 description = "Open map and elevation data as streamed 3D tiles, rendered with Strata"
 requires-python = ">=3.12,<3.13"
-dependencies = ["streetkit @ git+https://github.com/Preponderous-Software/streetkit@145f22ada7079efc25be109650c746865684fb51"]
+dependencies = ["streetkit @ git+https://github.com/Preponderous-Software/streetkit@5b058e1e78b16c7a2423e7102e8d8d48dffb333f"]
 
 [project.scripts]
 old-town-walk = "streetkit.cli:main"

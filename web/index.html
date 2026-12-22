@@ -240,6 +240,7 @@
       <dt>P</dt><dd>Save a picture of the view</dd>
       <dt>L</dt><dd>Share a link to this spot</dd>
       <dt>C, Shift+C</dt><dd>Next weather (auto, clear, overcast, rain, snow, fog); next season (Shift+C)</dd>
+      <dt>X</dt><dd>Christmas lights: auto (25 November to 6 January), on or off</dd>
       <dt>G</dt><dd>Places: the list of landmarks (G again closes it)</dd>
       <dt>T, Shift+T</dt><dd>Walk the landmarks, and skip to the next one (T); stop the walk (Shift+T)</dd>
       <dt>, .</dt><dd>Mouse sensitivity</dd>
@@ -314,6 +315,12 @@
       <button id="seasonDown" aria-label="Previous season">&minus;</button>
       <output id="seasonValue"></output>
       <button id="seasonUp" aria-label="Next season">+</button>
+    </div>
+    <div class="setting" role="group" aria-labelledby="holidayName">
+      <span id="holidayName">Holiday lights</span>
+      <button id="holidayDown" aria-label="Previous holiday lights choice">&minus;</button>
+      <output id="holidayValue"></output>
+      <button id="holidayUp" aria-label="Next holiday lights choice">+</button>
     </div>
     <div class="setting" id="sensitivityRow" role="group" aria-labelledby="sensitivityName">
       <span id="sensitivityName">Mouse sensitivity</span>

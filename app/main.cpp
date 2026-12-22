@@ -53,7 +53,7 @@ using otw::Clock;
 using otw::Stream;
 double ms(Clock::time_point from) { return otw::msSince(from); }
 
-constexpr int kA = 4, kB = 5, kD = 7, kE = 8, kF = 9, kH = 11, kI = 12, kR = 21, kZ = 29, k9 = 38, k0 = 39, kBackspace = 42, kTab = 43, kMinus = 45, kEquals = 46, kComma = 54, kPeriod = 55, kPageUp = 75, kPageDown = 78, kP = 19, kQ = 20, kSpace = 44, kLeftCtrl = 224, kS = 22, kW = 26, kEscape = 41, kLeftBracket = 47, kRightBracket = 48, kM = 16, kG = 10, kT = 23, kEnter = 40, kSlash = 56, kK = 14, kC = 6, kV = 25,
+constexpr int kA = 4, kB = 5, kD = 7, kE = 8, kF = 9, kH = 11, kI = 12, kR = 21, kZ = 29, k9 = 38, k0 = 39, kBackspace = 42, kTab = 43, kMinus = 45, kEquals = 46, kComma = 54, kPeriod = 55, kPageUp = 75, kPageDown = 78, kP = 19, kQ = 20, kSpace = 44, kLeftCtrl = 224, kS = 22, kW = 26, kEscape = 41, kLeftBracket = 47, kRightBracket = 48, kM = 16, kG = 10, kT = 23, kEnter = 40, kSlash = 56, kK = 14, kC = 6, kV = 25, kX = 27,
               kRight = 79, kLeft = 80, kDown = 81, kUp = 82;
 
 constexpr size_t kPointLights = 8;
@@ -73,7 +73,8 @@ constexpr const char* kUsage =
     "  --transit FILE     the bus timetable (default: old-town.transit in the tiles folder)\n"
     "  --weather W        auto, clear, overcast, rain, snow or fog (default: your saved choice; auto follows the date)\n"
     "  --season S         auto, spring, summer, autumn or winter (default: your saved choice; auto follows the date)\n"
-    "  --date YYYY-MM-DD  the day that auto weather, seasons and the bus timetable go by (default: today)\n"
+    "  --date YYYY-MM-DD  the day that auto weather, seasons, the bus timetable and Christmas lights go by (default: today)\n"
+    "  --holiday-lights L auto (25 November to 6 January), on or off (default: your saved choice)\n"
     "  --help-panel       draw the help (--help-more: its second page) in a --headless render\n"
     "  --ui-scale S       text and panel size, 0.75 to 2 (default: follows the window; or ui_scale in the settings)\n"
     "  --map, --big-map   draw the corner map, or the large one, in a --headless render\n"
@@ -107,6 +108,7 @@ struct Args {
     float altitude = 60;  // metres above the ground when --fly starts
     int weather = -1, season = -1;  // --weather and --season as a WeatherChoice and SeasonChoice; -1: the saved one
     otw::Date date = otw::today();
+    int holiday = -1;  // --holiday-lights as a HolidayChoice; -1: the saved one
     float time = 0.45f, yaw = otw::kStartYaw, pitch = 0, radius = 700, walkAhead = 0, east = 0, north = 0, passEast = 0, passNorth = 0;
     int width = 1280, height = 720, bench = 0, cascades = 4;
     bool headless = false, run = false, hud = false, radiusGiven = false, map = false, bigMap = false, placesPanel = false, guided = false, bookmarksPanel = false;
@@ -210,6 +212,13 @@ bool parse(int argc, char** argv, Args& a) {
         else if (k == "--map") a.map = true;
         else if (k == "--big-map") a.bigMap = true;
         else if (k == "--places") a.placesPanel = true;
+        else if (k == "--holiday-lights") {
+            a.holiday = otw::choiceNamed(val(), otw::kHolidayChoices, [](int c) { return otw::holidayName(static_cast<otw::HolidayChoice>(c)); });
+            if (a.holiday < 0) {
+                std::fprintf(stderr, "old-town-walk: --holiday-lights takes auto, on or off (--help lists the options)\n");
+                return false;
+            }
+        }
         else if (k == "--help-panel") a.helpPanel = true;
         else if (k == "--help-more") a.helpPanel = a.helpMore = true;
         else if (k == "--ui-scale") a.uiScale = static_cast<float>(std::atof(val()));
@@ -342,6 +351,11 @@ int main(int argc, char** argv) {
         stream.setConditions(conditions);
     };
     setWeather();
+    int holidayChoice = a.holiday >= 0 ? a.holiday : plainRender ? static_cast<int>(otw::HolidayChoice::Off) : saved.holiday;
+    auto setHoliday = [&] {
+        stream.setHoliday(otw::holidayPlan(otw::holidayLightsOn(static_cast<otw::HolidayChoice>(holidayChoice), a.date)));
+    };
+    setHoliday();
 
     otw::Walker walker;
     walker.x = static_cast<float>(startEast - origin.ix * static_cast<double>(manifest.tileSize));
@@ -766,7 +780,10 @@ int main(int argc, char** argv) {
         StrataFrameDesc fd{};
         fd.clear_flags = STRATA_CLEAR_COLOR | STRATA_CLEAR_DEPTH | STRATA_CLEAR_SKY;
         const auto& trees = stream.treesNear(walker.x, walker.z, otw::treeReach(walker.eyeY - stream.groundAt(walker.x, walker.z)));
-        const auto& lamps = night.lights();
+        stream.tickHoliday(frameDt, !reduceMotion && !a.headless);
+        std::vector<StrataPointLight> lamps = night.lights();
+        StrataPointLight treeLight{};
+        if (stream.holidayLight(treeLight)) lamps.push_back(treeLight);
         float moonlight[3];
         night.lift(moonlight);
         buses.upload(engine);  // a mesh Strata has no room for just leaves that bus out
@@ -1039,7 +1056,7 @@ int main(int argc, char** argv) {
     };
     auto current = [&]() -> otw::Settings {
         const otw::ViewSettings view = {flySpeed, walkSpeed, stream.viewRadius(), sensitivity, fov, hud, invertLook, saved.uiScale, weatherChoice, seasonChoice};
-        return {view, bikeSpeed, reduceMotion, mapOn, whereAmI(), panels.bookmarks().items()};
+        return {view, bikeSpeed, reduceMotion, mapOn, holidayChoice, whereAmI(), panels.bookmarks().items()};
     };
     otw::Settings beforeReset;
     float undoLeft = 0;  // seconds a second Backspace still undoes the first
@@ -1085,7 +1102,8 @@ int main(int argc, char** argv) {
                 {"buses", !buses.available() ? "none" : buses.on() ? "on" : "off"}, {"buses_shown", std::to_string(buses.shown())}, {"bus_near", buses.nearText()}, {"bus_next", buses.nextText()},
                 {"time", f(light.time_of_day)}, {"weather", otw::weatherName(static_cast<otw::WeatherChoice>(weatherChoice))},
                 {"season", otw::seasonName(static_cast<otw::SeasonChoice>(seasonChoice))}, {"sky", otw::skyName(conditions.sky)},
-                {"snow_cover", f(conditions.snowCover)}, {"panel", panel}, {"help_page", std::to_string(helpPage)},
+                {"snow_cover", f(conditions.snowCover)}, {"panel", panel},
+                {"holiday_lights", otw::holidayName(static_cast<otw::HolidayChoice>(holidayChoice))}, {"lights_up", yes(stream.holiday().on)}, {"help_page", std::to_string(helpPage)},
                 {"map_corner", yes(mapOn)}, {"hud", yes(hud)}, {"mouse_held", yes(mouseHeld)},
                 {"walk_active", yes(walk.active())}, {"walk_next", std::to_string(walk.active() ? static_cast<int>(walk.next()) : -1)},
                 {"walk_count", std::to_string(walk.count())}, {"place_sel", std::to_string(placeSel)},
@@ -1288,6 +1306,10 @@ int main(int argc, char** argv) {
                     else weatherChoice = otw::stepChoice(weatherChoice, 1, otw::kWeatherChoices);
                     setWeather();
                     say(otw::weatherText(weatherChoice, seasonChoice, conditions));
+                } else if (e.scancode == kX) {
+                    holidayChoice = otw::stepChoice(holidayChoice, 1, otw::kHolidayChoices);
+                    setHoliday();
+                    say(otw::holidayText(holidayChoice, stream.holiday().on));
                 } else if (e.scancode == kF) {
                     toggleFlight();
                 } else if (e.scancode == kB) {

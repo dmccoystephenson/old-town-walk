@@ -1,0 +1,11 @@
+# X steps the Christmas lights round: by the date, on, off.
+0 expect holiday_lights Auto
+0 key x
+0 expect holiday_lights On
+0 expect lights_up true
+0 expect status ~ Christmas lights: On
+10 key x
+10 expect holiday_lights Off
+10 expect lights_up false
+20 key x
+20 expect holiday_lights Auto

@@ -23,7 +23,8 @@
   const clamp = (v, [low, high]) => Math.min(high, Math.max(low, v));
   // The choices, in the order of streetkit's WeatherChoice and SeasonChoice (weather.h). Auto goes by the date.
   const WEATHERS = ["Auto", "Clear", "Overcast", "Rain", "Snow", "Fog"], SEASONS = ["Auto", "Spring", "Summer", "Autumn", "Winter"];
-  const DEFAULTS = {fly: 20, walk: 1.4, ride: 12, view: coarse ? 500 : 700, sensitivity: MOUSE_DEG, fov: 70, invert: false, status: true, details: false, weather: 0, season: 0};
+  const HOLIDAYS = ["Auto", "On", "Off"];  // the order of streetkit's HolidayChoice: Auto is 25 November to 6 January
+  const DEFAULTS = {fly: 20, walk: 1.4, ride: 12, view: coarse ? 500 : 700, sensitivity: MOUSE_DEG, fov: 70, invert: false, status: true, details: false, weather: 0, season: 0, holiday: 0};
   DEFAULTS.map = !coarse || Math.min(innerWidth, innerHeight) >= 360;  // the smallest phones start with the view to themselves
   const settings = {...DEFAULTS};
   function loadSettings() {
@@ -43,10 +44,12 @@
     const choice = (v, names) => (Number.isInteger(v) && v >= 0 && v < names.length ? v : 0);
     settings.weather = choice(saved.weather, WEATHERS);
     settings.season = choice(saved.season, SEASONS);
+    settings.holiday = choice(saved.holiday, HOLIDAYS);
     // A link or a test can ask for a look, without keeping it: ?weather=snow&season=winter&date=2026-10-15
     const named = (value, names) => names.findIndex((n) => n.toLowerCase() === (value || "").toLowerCase());
     if (named(search.get("weather"), WEATHERS) >= 0) settings.weather = named(search.get("weather"), WEATHERS);
     if (named(search.get("season"), SEASONS) >= 0) settings.season = named(search.get("season"), SEASONS);
+    if (named(search.get("holiday"), HOLIDAYS) >= 0) settings.holiday = named(search.get("holiday"), HOLIDAYS);
   }
   function keepSettings() {
     stored.set("old-town-walk-settings", JSON.stringify(settings));
@@ -64,6 +67,16 @@
     if (date.length) mod._otw_set_date(+date[1], +date[2], +date[3]);
     else { const now = new Date(); mod._otw_set_date(now.getFullYear(), now.getMonth() + 1, now.getDate()); }
     mod._otw_set_weather(settings.weather, settings.season);
+    mod._otw_set_holiday(settings.holiday, matchMedia("(prefers-reduced-motion: reduce)").matches ? 0 : 1);
+  }
+
+  // X steps the Christmas lights: by the date, on, off.
+  function changeHoliday(step) {
+    settings.holiday = (settings.holiday + step + HOLIDAYS.length) % HOLIDAYS.length;
+    applySettings();
+    keepSettings();
+    const up = JSON.parse(mod.UTF8ToString(mod._otw_holiday())).up;
+    note(`Christmas lights: ${HOLIDAYS[settings.holiday]}${settings.holiday === 0 ? (up ? ", up for the season" : ", put away until 25 November") : ""}`);
   }
 
   // C steps the weather, Shift+C the season; both say what they came to, and for Auto what the date makes of it.
@@ -368,6 +381,7 @@
     $("timeValue").textContent = clockTime();
     $("weatherValue").textContent = WEATHERS[settings.weather];
     $("seasonValue").textContent = SEASONS[settings.season];
+    $("holidayValue").textContent = HOLIDAYS[settings.holiday];
     $("sensitivityValue").textContent = settings.sensitivity.toFixed(2);
     atEnds("sensitivityDown", "sensitivityUp", settings.sensitivity, SENSITIVITY);
     $("statusValue").textContent = settings.status ? "On" : "Off";
@@ -1078,6 +1092,7 @@
       if (e.code === "Digit0") changeFov(1);
       if (!e.repeat && e.code === "KeyP" && shown) shotWanted = true;
       if (!e.repeat && e.code === "KeyL" && shown) share();
+      if (!e.repeat && e.code === "KeyX" && shown && !e.ctrlKey && !e.metaKey) changeHoliday(1);
       if (!e.repeat && e.code === "KeyC" && shown && !e.ctrlKey && !e.metaKey) changeWeather(e.shiftKey);
       if (!e.repeat && e.code === "KeyI") {
         settings.invert = !settings.invert;
@@ -1196,6 +1211,8 @@
     $("weatherUp").addEventListener("click", () => changeWeather(false));
     $("seasonDown").addEventListener("click", () => { settings.season = (settings.season + SEASONS.length - 2) % SEASONS.length; changeWeather(true); });
     $("seasonUp").addEventListener("click", () => changeWeather(true));
+    $("holidayDown").addEventListener("click", () => changeHoliday(-1));
+    $("holidayUp").addEventListener("click", () => changeHoliday(1));
     for (const button of document.querySelectorAll("#timePresets button")) button.addEventListener("click", () => setTimeOfDay(Number(button.dataset.time)));
     stepper("sensitivity", changeSensitivity, 1);
     $("statusValue").addEventListener("click", () => { settings.status = !settings.status; applySettings(); keepSettings(); });  // Tab, for a phone
@@ -1299,6 +1316,7 @@
     window.oldTownWalk.mapPoint = mapPoint;
     window.oldTownWalk.night = () => JSON.parse(mod.UTF8ToString(mod._otw_night()));
     window.oldTownWalk.weather = () => JSON.parse(mod.UTF8ToString(mod._otw_weather()));
+    window.oldTownWalk.holiday = () => JSON.parse(mod.UTF8ToString(mod._otw_holiday()));
     window.oldTownWalk.setLamps = (on) => mod._otw_set_lamps(on ? 1 : 0);
     kit.start();
   }

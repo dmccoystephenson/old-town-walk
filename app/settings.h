@@ -48,6 +48,7 @@ constexpr const char* kHelpMore =
     "K          bookmarks\n"
     "C          next weather\n"
     "Shift+C    next season\n"
+    "X          Christmas lights\n"
     "1 2 3 4    dawn noon dusk night\n"
     "V          buses on / off\n"
     "T          guided walk, then skip\n"
@@ -74,6 +75,7 @@ struct Settings : ViewSettings {
     float bikeSpeed = 12.0f;
     bool reduceMotion = false;  // keeps the view level on the bike
     bool map = true;  // the map in the corner
+    int holiday = 0;  // a HolidayChoice (holiday_lights.h): 0 goes by the date
     Spot spot = {};
     std::vector<Bookmark> bookmarks = {};  // saved spots, a line each after the numbers
 };
@@ -100,6 +102,7 @@ inline Settings parseSettings(const std::string& text) {
         if (name == "bike_speed") s.bikeSpeed = std::clamp(value, kMinBikeSpeed, kMaxBikeSpeed);
         else if (name == "reduce_motion") s.reduceMotion = value != 0;
         else if (name == "map") s.map = value != 0;
+        else if (name == "holiday_lights") s.holiday = std::clamp(static_cast<int>(value), 0, kHolidayChoices - 1);
         else if (name == "spot_saved") s.spot.saved = value != 0;
         else if (name == "spot_east") s.spot.east = std::clamp(value, -kSpotLimit, kSpotLimit);
         else if (name == "spot_north") s.spot.north = std::clamp(value, -kSpotLimit, kSpotLimit);
@@ -119,7 +122,7 @@ inline std::string formatSettings(const Settings& s) {
                   static_cast<double>(s.bikeSpeed), s.reduceMotion ? 1 : 0, s.map ? 1 : 0,
                   s.spot.saved ? 1 : 0, static_cast<double>(s.spot.east), static_cast<double>(s.spot.north), static_cast<double>(s.spot.yaw),
                   static_cast<double>(s.spot.pitch), static_cast<double>(s.spot.height), s.spot.flying ? 1 : 0, s.spot.riding ? 1 : 0);
-    std::string out = formatViewSettings(s) + text;
+    std::string out = formatViewSettings(s) + text + "holiday_lights " + std::to_string(s.holiday) + "\n";
     for (const Bookmark& b : s.bookmarks) out += formatBookmark(b);
     return out;
 }
@@ -133,6 +136,13 @@ constexpr TimePreset kTimePresets[4] = {{"Dawn", 0.27f}, {"Noon", 0.5f}, {"Dusk"
 
 // The preset a key means, or -1. The keys are USB HID scancodes, where 1 to 4 are 30 to 33.
 inline int timePresetForKey(int scancode) { return scancode >= 30 && scancode <= 33 ? scancode - 30 : -1; }
+
+// What the message says after X: the choice, and for Auto what the date makes of it.
+inline std::string holidayText(int choice, bool on) {
+    std::string text = std::string("Christmas lights: ") + holidayName(static_cast<HolidayChoice>(choice));
+    if (choice == 0) text += on ? ", up for the season" : ", put away until 25 November";
+    return text;
+}
 
 // "Dusk, 17:46": what the message says after a preset.
 inline std::string timePresetText(int preset) {
