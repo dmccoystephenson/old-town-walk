@@ -94,6 +94,9 @@ add_executable(test_app tests/cpp/test_app.cpp)
 target_compile_definitions(test_app PRIVATE OTW_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}")  # the README is checked against the help
 target_link_libraries(test_app PRIVATE old_town_walk_tiles strata::static Threads::Threads)  # strata for the header the reader shares with the stream
 add_test(NAME app_units COMMAND test_app ${CMAKE_CURRENT_SOURCE_DIR}/build/tiles)
+add_executable(test_milestones tests/cpp/test_milestones.cpp)
+target_link_libraries(test_milestones PRIVATE old_town_walk_tiles strata::static)  # streetkit's headers include Strata's
+add_test(NAME milestones COMMAND test_milestones)
 # The controller reader against an SDL virtual gamepad (no hardware, no window).
 add_executable(test_pad_sdl tests/cpp/test_pad_sdl.cpp)
 target_link_libraries(test_pad_sdl PRIVATE streetkit::streetkit SDL3::SDL3-static)
