@@ -50,7 +50,8 @@ roof colours sampled from USDA NAIP imagery.*
 needs WebGL 2 and works with a keyboard and mouse or a touch screen: a stick to walk, drag to look, and buttons to
 fly, climb and descend. Tiles are downloaded as they are needed, so the map costs about 4 MB to start and 13 MB if you
 walk all of it. Your settings, and a note that you have seen the controls, are kept in that browser only, and nothing
-is reported. A link to a spot is made only when you ask for one, and nothing about it is stored or reported. The same
+about them is reported. On the arcade, the page also says when a milestone is reached (50 m walked, landmarks come to,
+taking off), which is added to a daily total that says nothing about who. A link to a spot is made only when you ask for one, and nothing about it is stored or reported. The same
 holds for the last spot you left off at (offered as "Continue where you left off" on your next visit) and for bookmarks
 you name: they stay in that browser. The controls panel also has Find a street, a guided walk through the landmarks (T starts it
 and skips to the next, Shift+T stops it) and dawn, noon, dusk and night buttons (keys 1 to 4).

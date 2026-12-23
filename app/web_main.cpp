@@ -16,12 +16,22 @@
 #include "buses.h"
 #include "tile.h"
 #include "bike_view.h"
+#include "milestones.h"
 #include "place_view.h"
 #include "night_view.h"
 #include "sign_view.h"
 #include "tile_stream.h"
 #include "walker.h"
 #include "weather_view.h"
+
+// Tells the arcade's page how far the player got (milestones.h). Nothing
+// listens anywhere else, and it never reaches into the game.
+EM_JS(void, arcadeReached, (const char* id), {
+    try {
+        window.dispatchEvent(new CustomEvent("arcade:reached", {detail: UTF8ToString(id)}));
+    } catch (e) {
+    }
+});
 
 namespace {
 
@@ -40,6 +50,7 @@ struct Game {
     otw::TileKey origin;
     std::unique_ptr<otw::Stream> stream;
     otw::Walker walker;
+    otw::Milestones milestones;
     std::map<otw::TileKey, otw::Tile> arrived;  // downloaded, not uploaded yet
     std::set<otw::TileKey> asked;
     bool placed = false, flying = false, ready = false;
@@ -291,6 +302,7 @@ EMSCRIPTEN_KEEPALIVE const float* otw_step(float dt, float ahead, float right, f
     }
     game->hurrying = run != 0 && (ahead != 0 || right != 0 || (game->flying && up != 0));
     w.look(dyaw, dpitch);
+    const float fromX = w.x, fromZ = w.z;
     if (s.walkable(w.x, w.z) && !game->arriving) {  // false for a moment after a lost context, while tiles come back
         auto walkable = [&](float x, float z) { return s.walkable(x, z); };
         if (game->flying) {
@@ -305,6 +317,12 @@ EMSCRIPTEN_KEEPALIVE const float* otw_step(float dt, float ahead, float right, f
             w.eyeY += (target - w.eyeY) * std::min(1.0f, dt * 10.0f);
             w.stepHop(dt);
         }
+    }
+    // Only the ground covered by walking or riding counts, not flight or being set down somewhere.
+    if (game->placed && !game->arriving) {
+        const double moved = game->flying ? 0.0 : std::hypot(w.x - fromX, w.z - fromZ);
+        game->milestones.watch(game->manifest.places, s.east(w.x), s.north(w.z), moved, game->flying,
+                               [](const char* id) { arcadeReached(id); });
     }
     if (game->placed && game->signFrames % otw::kNightLooks == 0) {
         const strata_kit::Host& h = strata_kit::host();
