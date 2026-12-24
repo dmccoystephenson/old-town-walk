@@ -255,6 +255,7 @@
 
   function started() {  // the panel is now a pause, not a welcome
     $("start").textContent = "Back to the walk";
+    $("help").classList.remove("welcome");
     $("continueBtn").hidden = true;
     $("homeBtn").hidden = false;
     $("shareBtn").hidden = false;
